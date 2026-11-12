@@ -875,3 +875,22 @@ Research only: the soccer identity candidate improved retrospective history-only
 ## Production feature management ? 2026-10-23
 
 Added audited global/emergency/user/role feature controls, maintenance restrictions, current-role admin authorization, last-superadmin protection, admin UI and frontend gates. Python requests now use a private token-authenticated Rust gateway; hosted database URLs and production templates/CI/runbooks are provided. Verified 26 Rust tests (three ignored), 269 Python tests (14 skips), frontend production build/lint/typecheck, 38 selected Chromium checks, six expanded cross-browser feature checks and real isolated API/CORS/funding-denial smoke tests. Full migration chain passed on temporary PostgreSQL. Docker image and hosted deployment remain unverified after daemon failure; no production release occurred. See `docs/PRODUCTION_AUDIT.md`, `docs/VERCEL_DEPLOYMENT.md`, `docs/FEATURE_MANAGEMENT.md`, `docs/PRODUCTION_CHECKLIST.md` and `stages/04-test/output/production-readiness-20261023.md`. Existing uncommitted feature work remains separate and must be included in a reviewed release checkout.
+
+
+## Performance stabilization - 2026-11-12
+
+Local branch `feature/performance-stabilization`: bounded SQLx pool settings,
+shared gateway clients/contracts, bounded blocking Argon2, opt-in PostgreSQL
+sensitive-operation counters, explicit proxy trust, snapshot retention and shared
+queue admission. Sync batches measured 106 to 7 SQL calls for 100 records;
+verified optional transform checkpoints reject partial sources. Frontend defers
+admin assets, bounds prediction reads/retries and reuses fresh settled evidence.
+
+Verification: 48 regular Rust tests plus selected database tests; 100 targeted
+Python tests; 16 frontend utility tests; 12 unique Chromium checks; local release
+smoke and two-visitor k6 HTML smoke. Fallow findings remain at baseline. No
+65,000-visitor capacity claim, production migration, deployment or push.
+
+Evidence and runbooks: `docs/performance/` and
+`stages/03-build/output/performance-stabilization-20261112.md`. Release requires
+migration review, actual ingress/grant verification and explicit approval.

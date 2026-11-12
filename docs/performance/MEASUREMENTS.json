@@ -1,0 +1,740 @@
+{
+  "baseline_commit": "7f23879",
+  "source_commit": "1fb49e98141484070ded2bc381e10fd611c7836d",
+  "environment": "Windows local workstation; uncontrolled concurrent builds",
+  "sync": {
+    "before": {
+      "samples": [
+        {
+          "seconds": 0.3399887999985367,
+          "sql_calls": 106
+        },
+        {
+          "seconds": 0.49022510000213515,
+          "sql_calls": 106
+        },
+        {
+          "seconds": 0.4685598000069149,
+          "sql_calls": 106
+        }
+      ],
+      "median_seconds": 0.4685598000069149
+    },
+    "after": {
+      "samples": [
+        {
+          "seconds": 0.16210600000340492,
+          "sql_calls": 7
+        },
+        {
+          "seconds": 0.44602970000414643,
+          "sql_calls": 7
+        },
+        {
+          "seconds": 0.5383287000004202,
+          "sql_calls": 7
+        }
+      ],
+      "median_seconds": 0.44602970000414643
+    }
+  },
+  "http_before": {
+    "requests": 20,
+    "concurrency": 1,
+    "seconds": 1.4909717999980785,
+    "rps": 13.414069937490284,
+    "p50_ms": 17.805049996240996,
+    "p95_ms": 26.576300006126985,
+    "p99_ms": 1144.7455000015907,
+    "errors": 0,
+    "samples": [
+      {
+        "ms": 1144.7455000015907,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 20.170999996480532,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 22.62689999770373,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 15.450500010047108,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 17.944699997315183,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 16.531899993424304,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 17.869100003736094,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 15.834200006793253,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 14.645100003690459,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 16.841299991938286,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 15.45030000852421,
+        "status": 200,
+        "bytes": 80,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 17.89259999350179,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 17.79099999112077,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 17.999599993345328,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 16.251099994406104,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 17.81910000136122,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 22.55219999642577,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 26.576300006126985,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 15.174799991655163,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 16.274499997962266,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      }
+    ],
+    "cold_start": "Not measured",
+    "cpu": "Not measured",
+    "peak_rss": "Not measured",
+    "database_connections": "Not measured"
+  },
+  "http_after": {
+    "requests": 20,
+    "concurrency": 1,
+    "seconds": 0.18856039999809582,
+    "rps": 106.06680936295199,
+    "p50_ms": 2.598200000647921,
+    "p95_ms": 22.583700003451668,
+    "p99_ms": 114.66139998810831,
+    "errors": 0,
+    "samples": [
+      {
+        "ms": 114.66139998810831,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.6089000020874664,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.6664000033633783,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.8834000006318092,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.5396000128239393,
+        "status": 200,
+        "bytes": 80,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.7589999954216182,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.353100004256703,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 22.583700003451668,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.4205000119982287,
+        "status": 200,
+        "bytes": 80,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.1540000016102567,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.6662000018404797,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.4147000076482072,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.355200005695224,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.2942000068724155,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.347800007555634,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.454699992085807,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.6006999978562817,
+        "status": 200,
+        "bytes": 80,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.5957000034395605,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.3231999948620796,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.8261999977985397,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      }
+    ],
+    "cold_start": "Not measured",
+    "cpu": "Not measured",
+    "peak_rss": "Not measured",
+    "database_connections": "Not measured"
+  },
+  "http_concurrent": {
+    "requests": 40,
+    "concurrency": 4,
+    "seconds": 0.2572479999944335,
+    "rps": 155.49197661737136,
+    "p50_ms": 4.3269500019960105,
+    "p95_ms": 213.11810000042897,
+    "p99_ms": 215.50079999724403,
+    "errors": 0,
+    "samples": [
+      {
+        "ms": 215.50079999724403,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 213.21339999849442,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 213.11810000042897,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 210.63430000504013,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.0870000045979396,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.444000005605631,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.4002000029431656,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 5.230899987509474,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.1618999966885895,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 7.175799997639842,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.9296000031754375,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.151200002525002,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 6.4688999991631135,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.3581000025151297,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.357700003311038,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.237300003296696,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 5.040000003646128,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.652399991755374,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 5.390599995735101,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.296200000680983,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.643599997507408,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.361300001619384,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 5.59080000675749,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.268900007242337,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.6890000046696514,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 5.071700012194924,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.4097000025212765,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.7564000085694715,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.9465000008931383,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.797000001417473,
+        "status": 200,
+        "bytes": 80,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.9785999979358166,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.5727000067709014,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.4567999973660335,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.514100000960752,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.715199996600859,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.379000005428679,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.421299992827699,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 4.169100007857196,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 3.8579000101890415,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      },
+      {
+        "ms": 2.897900005336851,
+        "status": 200,
+        "bytes": 83,
+        "source": null,
+        "cache": null
+      }
+    ],
+    "cold_start": "Not measured",
+    "cpu": "Not measured",
+    "peak_rss": "Not measured",
+    "database_connections": "Not measured"
+  },
+  "release_smoke": {
+    "startup_to_health_seconds": 0.8156196000054479,
+    "readiness": 200,
+    "cors_preflight": "passed",
+    "process_snapshot": {
+      "WorkingSet64": 43278336,
+      "CPU": 0.34375
+    },
+    "peak_memory": "Not measured",
+    "vercel_cold_start": "Not measured"
+  },
+  "k6_homepage": {
+    "checks": {
+      "passes": 9,
+      "fails": 0,
+      "thresholds": {
+        "rate==1": false
+      },
+      "value": 1
+    },
+    "data_ready": {
+      "passes": 9,
+      "fails": 0,
+      "thresholds": {
+        "rate>0.95": false
+      },
+      "value": 1
+    },
+    "http_req_duration": {
+      "avg": 155.68382222222223,
+      "min": 2.0272,
+      "med": 3.5014,
+      "max": 697.497,
+      "p(90)": 684.8122,
+      "p(95)": 691.1546,
+      "thresholds": {
+        "p(95)<2000": false
+      }
+    },
+    "http_req_failed": {
+      "passes": 0,
+      "fails": 9,
+      "thresholds": {
+        "rate<0.05": false
+      },
+      "value": 0
+    },
+    "http_reqs": {
+      "count": 9,
+      "rate": 0.3790701105247982
+    },
+    "data_received": {
+      "count": 10719,
+      "rate": 451.4725016350347
+    },
+    "data_sent": {
+      "count": 639,
+      "rate": 26.91397784726067
+    },
+    "vus_max": {
+      "value": 2,
+      "min": 2,
+      "max": 2
+    }
+  },
+  "bundle_after": {
+    "jsFiles": 53,
+    "totalJS": 901616,
+    "entryBytes": 332183,
+    "entryGzip": 102979,
+    "cssBytes": 173971
+  },
+  "bundle_before": {
+    "jsFiles": 50,
+    "totalJS": 899886,
+    "entryBytes": 343146,
+    "entryGzip": 106211,
+    "cssBytes": 173970
+  },
+  "route_microbenchmark": {
+    "iterations": 10000,
+    "profile": "debug",
+    "before_ms": 2589.7042,
+    "after_ms": 10.5708
+  },
+  "regions": {
+    "backend_deployment": "iad1",
+    "publication_branch_compute": "aws-us-east-2",
+    "source": "Read-only Vercel/Neon metadata, 2026-11-12",
+    "round_trip_latency": "Not measured"
+  }
+}
