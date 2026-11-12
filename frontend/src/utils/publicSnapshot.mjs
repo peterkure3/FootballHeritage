@@ -12,8 +12,8 @@ export function publicSnapshot(queryKey, load, storage) {
   return {
     initialData: saved?.data,
     initialDataUpdatedAt: saved?.updatedAt,
-    staleTime: 0,
-    refetchOnMount: 'always',
+    staleTime: 30000,
+    refetchOnMount: true,
     queryFn: async (context) => {
       const data = await load(context);
       try {

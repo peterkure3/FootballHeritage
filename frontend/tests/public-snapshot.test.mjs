@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { publicSnapshot } from '../src/utils/publicSnapshot.mjs';
+import { QueryClient } from '@tanstack/react-query';
+
+test('query clients deduplicate concurrent evidence reads and reuse fresh data', async () => {
+  const client = new QueryClient();
+  const queryKey = ['settled-evidence', { page: 1 }];
+  let calls = 0;
+  const storage = { getItem: () => null, setItem() {} };
+  const options = { queryKey, ...publicSnapshot(queryKey, async () => ({ count: ++calls }), storage) };
+  try {
+    const [first, duplicate] = await Promise.all([client.fetchQuery(options), client.fetchQuery(options)]);
+    assert.deepEqual(first, duplicate);
+    await client.fetchQuery(options);
+    assert.equal(calls, 1);
+    await client.invalidateQueries({ queryKey, refetchType: 'none' });
+    await client.fetchQuery(options);
+    assert.equal(calls, 2);
+  } finally { client.clear(); }
+});
 
 test('public evidence restores only recent data for the exact query', async () => {
   const entries = new Map();

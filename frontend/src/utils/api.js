@@ -1,6 +1,7 @@
 // API utility for secure communication with the Rust betting backend
 import { apiBase, productionApiBase } from './apiUrl';
 import { publishedFetch } from './publishedFetch.mjs';
+import { responseError } from './requestPolicy.mjs';
 export const API_BASE_URL = import.meta.env.PROD
   ? productionApiBase(import.meta.env.VITE_API_URL)
   : apiBase(import.meta.env.VITE_API_URL || "http://localhost:8888");
@@ -60,6 +61,8 @@ export const makeRequest = async (endpoint, options = {}) => {
       throw new Error("Unauthorized - please login again");
     }
 
+    if (!response.ok) throw await responseError(response);
+
     // Parse response
     const contentType = response.headers.get("content-type");
     let data;
@@ -68,15 +71,6 @@ export const makeRequest = async (endpoint, options = {}) => {
       data = await response.json();
     } else {
       data = await response.text();
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        data.message ||
-          data.error?.message ||
-          (typeof data.error === 'string' ? data.error : null) ||
-          `HTTP ${response.status}: ${response.statusText}`,
-      );
     }
 
     return data;

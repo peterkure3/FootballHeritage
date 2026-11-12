@@ -12,12 +12,13 @@ import useAuthStore from "./stores/authStore";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { FeatureBoundary } from './features/FeatureAccess';
 
-import AdminLayout from './components/admin/AdminLayout';
+import { retryPublicRead } from './utils/requestPolicy.mjs';
 import MainNavbar from './heritage/MainNavbar';
 import LandingNavbar from './landing/LandingNavbar';
 import { safeReturnTo } from './utils/authRedirect';
 
 const Login = lazy(() => import('./pages/Login'));
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout'));
 const Register = lazy(() => import('./pages/Register'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Profile = lazy(() => import('./pages/Profile'));
@@ -60,7 +61,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: 2,
+      retry: retryPublicRead,
       staleTime: 30000, // 30 seconds
       gcTime: 300000, // 5 minutes (React Query v5)
     },
