@@ -3,10 +3,16 @@
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from sync.gateway import contract, fresh_until
+from sync.gateway import PREWARM, contract, fresh_until
 
 
 class GatewayPublicationTests(unittest.TestCase):
+    def test_prewarm_matches_exact_frontend_settled_query_and_sorted_keys(self):
+        for sport in ("nba", "ncaab"):
+            query = dict(PREWARM)[f"betting-intel/{sport}/settled-performance"]
+            self.assertEqual(query, sorted(query, key=lambda pair: pair[0]))
+            self.assertEqual(dict(query), {"days": "30", "page": "1", "page_size": "10", "result_filter": "all"})
+
     def test_settled_history_uses_normal_publication_ttl(self):
         now = datetime(2026, 11, 8, tzinfo=UTC)
         self.assertEqual(fresh_until('betting-intel/nba/settled-performance',

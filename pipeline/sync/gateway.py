@@ -33,8 +33,9 @@ PREWARM = [
     ("predictions/versions", []),
     ("sport-models", []),
     ("betting-intel", []),
-    ("betting-intel/nba/settled-performance", [["days", "30"], ["page", "1"], ["page_size", "10"]]),
-    ("betting-intel/ncaab/settled-performance", [["days", "30"], ["page", "1"], ["page_size", "10"]]),
+    *((f"betting-intel/{sport}/settled-performance",
+       [["days", "30"], ["page", "1"], ["page_size", "10"], ["result_filter", "all"]])
+      for sport in ("nba", "ncaab")),
     ("fpl/advice", []),
     ("ncaab/games", [["limit", "50"]]),
     ("suggested-parlays", []),
@@ -69,7 +70,7 @@ def fresh_until(path, payload, evaluated_at, ttl_seconds):
                 if not isinstance(value, str):
                     continue
                 try:
-                    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    timestamp = datetime.fromisoformat(value)
                     if timestamp.tzinfo is None:
                         timestamp = timestamp.replace(tzinfo=UTC)
                 except ValueError:
@@ -124,7 +125,14 @@ def prewarm(remote, stream):
         )
         if not cursor.fetchone():
             return
+        # Match API admission so expired views cannot bypass the backlog bound.
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                       (f"gateway-queue:{stream}",))
+        cursor.execute("SELECT count(*) FROM published.gateway_jobs WHERE stream_id=%s AND state IN ('queued','running')", (stream,))
+        active = cursor.fetchone()[0]
         for path, query in PREWARM:
+            if active >= 128:
+                break
             rule = contract("GET", path)
             envelope = {
                 "schema_version": 1,
@@ -146,11 +154,12 @@ def prewarm(remote, stream):
             cursor.execute(
                 """INSERT INTO published.gateway_jobs(stream_id,request_key,id,request,side_effect)
                 VALUES(%s,%s,%s,%s,FALSE) ON CONFLICT(stream_id,request_key) DO UPDATE
-                SET state='queued',attempts=0,response=NULL,response_status=NULL,generated_at=NULL,fresh_until=NULL,created_at=NOW()
+                SET state='queued',attempts=0,created_at=NOW()
                 WHERE (gateway_jobs.state='completed' AND gateway_jobs.fresh_until<NOW())
                     OR (gateway_jobs.state='failed' AND gateway_jobs.created_at<NOW()-INTERVAL '5 minutes')""",
                 (stream, key, str(uuid.uuid4()), Json(envelope)),
             )
+            active += cursor.rowcount
 
 
 def claim(remote, stream):

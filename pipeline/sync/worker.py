@@ -76,15 +76,22 @@ def deliver(remote, events: list[dict]) -> None:
             key = (event["dataset"], event["record_key"])
             if key not in latest or event["version"] > latest[key]["version"]:
                 latest[key] = event
-        for event in sorted(
-            latest.values(), key=lambda e: (e["dataset"], e["record_key"])
-        ):
+        ordered = sorted(latest.values(), key=lambda e: (e["dataset"], e["record_key"]))
+        existing_records = {}
+        if ordered:
+            # A single locked read replaces one network round trip per key.
+            # The stream advisory lock above still serializes competing publishers.
             cursor.execute(
-                """SELECT version,content_hash FROM published.records
-                WHERE stream_id=%s AND dataset=%s AND record_key=%s FOR UPDATE""",
-                (stream, event["dataset"], event["record_key"]),
+                """SELECT r.dataset,r.record_key,r.version,r.content_hash
+                FROM published.records r
+                JOIN unnest(%s::text[],%s::text[]) AS keys(dataset,record_key)
+                  ON r.dataset=keys.dataset AND r.record_key=keys.record_key
+                WHERE r.stream_id=%s ORDER BY r.dataset,r.record_key FOR UPDATE OF r""",
+                ([e["dataset"] for e in ordered], [e["record_key"] for e in ordered], stream),
             )
-            existing = cursor.fetchone()
+            existing_records = {(row[0], row[1]): row[2:] for row in cursor.fetchall()}
+        for event in ordered:
+            existing = existing_records.get((event["dataset"], event["record_key"]))
             if (
                 existing
                 and existing[0] == event["version"]
