@@ -94,6 +94,8 @@ pub async fn deposit(
 
     // Check rate limit
     rate_limiters.check_deposit_limit(user_id)?;
+    crate::shared_limits::enforce(&pool, &config, "deposit", &user_id.to_string(), 10, 3600)
+        .await?;
 
     let crypto_service = CryptoService::from_string(&config.encryption_key);
     let amount = BigDecimal::from_str(&body.amount.to_string()).unwrap();
@@ -221,6 +223,8 @@ pub async fn withdraw(
 
     // Check rate limit
     rate_limiters.check_withdraw_limit(user_id)?;
+    crate::shared_limits::enforce(&pool, &config, "withdraw", &user_id.to_string(), 5, 3600)
+        .await?;
 
     let crypto_service = CryptoService::from_string(&config.encryption_key);
     let amount = BigDecimal::from_str(&body.amount.to_string()).unwrap();

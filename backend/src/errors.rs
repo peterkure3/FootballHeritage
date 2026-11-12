@@ -102,6 +102,9 @@ pub enum AppError {
 
     #[error("Internal server error")]
     InternalServerError,
+
+    #[error("Service is temporarily unavailable")]
+    Unavailable,
 }
 
 impl AppError {
@@ -129,6 +132,7 @@ impl AppError {
 
     pub fn client_safe_message(&self) -> String {
         match self {
+            AppError::Unavailable => "Service is temporarily unavailable. Retry shortly.".into(),
             AppError::Database(_) => "Database operation failed".to_string(),
             AppError::Validation(msg) => format!("Validation failed: {}", msg),
             AppError::Authentication(_) => "Authentication failed".to_string(),
@@ -184,11 +188,19 @@ impl ResponseError for AppError {
             }
         });
 
-        HttpResponse::build(status_code).json(error_response)
+        let mut response = HttpResponse::build(status_code);
+        response.insert_header(("Cache-Control", "no-store"));
+        if status_code == StatusCode::TOO_MANY_REQUESTS
+            || status_code == StatusCode::SERVICE_UNAVAILABLE
+        {
+            response.insert_header(("Retry-After", "5"));
+        }
+        response.json(error_response)
     }
 
     fn status_code(&self) -> StatusCode {
         match self {
+            AppError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Validation(_) => StatusCode::BAD_REQUEST,
             AppError::Authentication(_) => StatusCode::UNAUTHORIZED,
@@ -228,6 +240,7 @@ impl ResponseError for AppError {
 impl AppError {
     fn error_type(&self) -> &'static str {
         match self {
+            AppError::Unavailable => "SERVICE_UNAVAILABLE",
             AppError::Database(_) => "DATABASE_ERROR",
             AppError::Validation(_) => "VALIDATION_ERROR",
             AppError::Authentication(_) => "AUTHENTICATION_ERROR",

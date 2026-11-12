@@ -4,9 +4,21 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use uuid::Uuid;
 
 use crate::features::{self, FeatureError};
+
+static CACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static CACHE_MISSES: AtomicU64 = AtomicU64::new(0);
+
+pub fn cache_metrics() -> (u64, u64) {
+    (
+        CACHE_HITS.load(Ordering::Relaxed),
+        CACHE_MISSES.load(Ordering::Relaxed),
+    )
+}
 
 #[derive(Deserialize)]
 pub struct Route {
@@ -17,18 +29,19 @@ pub struct Route {
     pub ttl_seconds: i64,
 }
 
-pub fn route(method: &str, path: &str) -> Option<Route> {
-    let routes: Vec<Route> =
-        serde_json::from_str(include_str!("../contracts/gateway_routes.json")).ok()?;
+pub fn route(method: &str, path: &str) -> Option<&'static Route> {
+    static ROUTES: OnceLock<Vec<Route>> = OnceLock::new();
+    let routes = ROUTES.get_or_init(|| {
+        serde_json::from_str(include_str!("../contracts/gateway_routes.json"))
+            .expect("Bundled gateway manifest must be valid")
+    });
     // Exact routes take precedence over parameters, as in FastAPI's reviewed table.
     routes
-        .into_iter()
+        .iter()
         .filter(|r| r.method == method)
         .find(|r| r.path == path)
         .or_else(|| {
-            let routes: Vec<Route> =
-                serde_json::from_str(include_str!("../contracts/gateway_routes.json")).ok()?;
-            routes.into_iter().find(|r| {
+            routes.iter().find(|r| {
                 r.method == method
                     && r.path.split('/').count() == path.split('/').count()
                     && r.path
@@ -44,6 +57,72 @@ pub fn route(method: &str, path: &str) -> Option<Route> {
 #[cfg(test)]
 mod settled_tests {
     #[test]
+    fn full_queue_allows_polling_but_not_expired_snapshot_requeues() {
+        for state in [None, Some("completed"), Some("failed")] {
+            assert!(super::queue_is_full(128, state));
+            assert!(!super::queue_is_full(127, state));
+        }
+        for state in [Some("queued"), Some("running")] {
+            assert!(!super::queue_is_full(128, state));
+        }
+    }
+    #[test]
+    fn cached_manifest_preserves_every_exact_contract_and_parameter_precedence() {
+        let contracts: Vec<super::Route> =
+            serde_json::from_str(include_str!("../contracts/gateway_routes.json")).unwrap();
+        for contract in contracts {
+            let found = super::route(&contract.method, &contract.path).unwrap();
+            assert_eq!(
+                (
+                    &found.path,
+                    found.admin,
+                    found.side_effect,
+                    found.ttl_seconds
+                ),
+                (
+                    &contract.path,
+                    contract.admin,
+                    contract.side_effect,
+                    contract.ttl_seconds
+                )
+            );
+        }
+        assert!(
+            super::route("GET", "predictions/validate-data")
+                .unwrap()
+                .admin
+        );
+        assert!(!super::route("GET", "predictions/42").unwrap().admin);
+    }
+
+    #[test]
+    #[ignore = "explicit microbenchmark, not a capacity assertion"]
+    fn benchmark_route_lookup() {
+        let iterations = 10000;
+        let start = std::time::Instant::now();
+        for _ in 0..iterations {
+            let routes: Vec<super::Route> = serde_json::from_str(std::hint::black_box(
+                include_str!("../contracts/gateway_routes.json"),
+            ))
+            .unwrap();
+            std::hint::black_box(
+                routes
+                    .iter()
+                    .find(|route| route.method == "GET" && route.path == "health"),
+            );
+        }
+        let before = start.elapsed();
+        let start = std::time::Instant::now();
+        for _ in 0..iterations {
+            std::hint::black_box(super::route("GET", std::hint::black_box("health")));
+        }
+        println!(
+            "route_lookup iterations={iterations} before_ms={} after_ms={}",
+            before.as_secs_f64() * 1000.0,
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    #[test]
     fn sport_schedule_route_is_read_only_and_sports_gated() {
         let path = "sport-schedule/nba";
         let contract = super::route("GET", path).expect("sport schedule must be published");
@@ -51,7 +130,10 @@ mod settled_tests {
         assert!(!contract.side_effect);
         assert_eq!(contract.ttl_seconds, 300);
         assert!(super::route("POST", path).is_none());
-        assert_eq!(crate::features::route_features("/api/v1/pipeline/sport-schedule/nba"), vec!["sports"]);
+        assert_eq!(
+            crate::features::route_features("/api/v1/pipeline/sport-schedule/nba"),
+            vec!["sports"]
+        );
     }
 
     #[test]
@@ -203,8 +285,10 @@ async fn resolve(
     let cached: Option<Job> = sqlx::query_as("SELECT j.id,j.state,j.response_status,j.response,j.generated_at,j.fresh_until FROM published.gateway_jobs j JOIN published.sources s USING(stream_id) WHERE j.stream_id=$1 AND j.request_key=$2 AND s.enabled AND j.state='completed' AND ($3 OR j.fresh_until>NOW())")
         .bind(stream).bind(key).bind(nonce.is_some()).fetch_optional(pool).await?;
     if let Some(job) = cached {
+        CACHE_HITS.fetch_add(1, Ordering::Relaxed);
         return Ok(completed_response(job));
     }
+    CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL statement_timeout='3s'")
         .execute(&mut *tx)
@@ -233,19 +317,19 @@ async fn resolve(
     }
     let active: i64 = sqlx::query_scalar("SELECT count(*) FROM published.gateway_jobs WHERE stream_id=$1 AND state IN ('queued','running')")
         .bind(stream).fetch_one(&mut *tx).await?;
-    let existing: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM published.gateway_jobs WHERE stream_id=$1 AND request_key=$2)",
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT state FROM published.gateway_jobs WHERE stream_id=$1 AND request_key=$2",
     )
     .bind(stream)
     .bind(key)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !existing && active >= 128 {
+    if queue_is_full(active, existing.as_deref()) {
         return Ok(HttpResponse::TooManyRequests()
             .insert_header(("Retry-After", "5"))
             .json(json!({"error":{"code":"COMPUTATION_QUEUE_FULL"}})));
     }
-    if !existing && owner.is_some() {
+    if existing.is_none() && owner.is_some() {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM published.gateway_jobs WHERE stream_id=$1 AND owner_id=$2 AND state IN ('queued','running')")
             .bind(stream).bind(owner).fetch_one(&mut *tx).await?;
         if count >= 16 {
@@ -258,7 +342,7 @@ async fn resolve(
     // Reuse public GET snapshots until their explicit freshness deadline. Private
     // idempotency responses are immutable; a new operation must use a new UUID.
     if nonce.is_none() {
-        sqlx::query("UPDATE published.gateway_jobs SET state='queued',attempts=0,response=NULL,response_status=NULL,generated_at=NULL,fresh_until=NULL,created_at=NOW() WHERE stream_id=$1 AND request_key=$2 AND ((state='completed' AND fresh_until<NOW()) OR (state='failed' AND created_at<NOW()-INTERVAL '5 minutes'))")
+        sqlx::query("UPDATE published.gateway_jobs SET state='queued',attempts=0,created_at=NOW() WHERE stream_id=$1 AND request_key=$2 AND ((state='completed' AND fresh_until<NOW()) OR (state='failed' AND created_at<NOW()-INTERVAL '5 minutes'))")
             .bind(stream).bind(key).execute(&mut *tx).await?;
     }
     let job: Job = sqlx::query_as("SELECT id,state,response_status,response,generated_at,fresh_until FROM published.gateway_jobs WHERE stream_id=$1 AND request_key=$2")
@@ -277,6 +361,10 @@ async fn resolve(
     Ok(HttpResponse::Accepted().insert_header(("Retry-After","2")).insert_header(("Cache-Control","no-store"))
         .insert_header(("X-Gateway-Pending","1"))
         .json(json!({"status":"pending","job_id":job.id,"state":job.state,"message":"The requested output is awaiting publication."})))
+}
+
+fn queue_is_full(active: i64, existing: Option<&str>) -> bool {
+    active >= 128 && !matches!(existing, Some("queued" | "running"))
 }
 
 fn completed_response(job: Job) -> HttpResponse {

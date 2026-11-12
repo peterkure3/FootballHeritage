@@ -2,6 +2,21 @@
 use crate::features::{self, FeatureError};
 use actix_web::{web, HttpRequest, HttpResponse};
 use sqlx::PgPool;
+use std::sync::OnceLock;
+
+fn upstream_client() -> Result<&'static reqwest::Client, &'static reqwest::Error> {
+    static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(3))
+                .timeout(std::time::Duration::from_secs(45))
+                .pool_max_idle_per_host(4)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+        })
+        .as_ref()
+}
 
 struct GatewayConfig {
     base: String,
@@ -120,11 +135,7 @@ async fn proxy_with_config(
         },
         req.query_string()
     );
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(45))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    else {
+    let Ok(client) = upstream_client() else {
         return Ok(unavailable("UPSTREAM_UNAVAILABLE"));
     };
     let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes())

@@ -104,6 +104,11 @@ pub async fn chat(
         ));
     }
 
+    if let Err(error) =
+        crate::shared_limits::enforce_request(&req, &pool, "chat", &user_id, 20, 60).await
+    {
+        return Ok(actix_web::ResponseError::error_response(&error));
+    }
     if std::env::var("APP_ENV").is_ok_and(|v| v != "development")
         || std::env::var_os("PUBLICATION_STREAM_ID").is_some()
     {
