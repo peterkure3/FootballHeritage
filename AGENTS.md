@@ -17,6 +17,10 @@ You are operating in the **FootballHeritage** workspace. A comprehensive AI-powe
 | `scripts/` | Utility scripts for devops and automation |
 
 ## Layer Loading
+At the start of every run, read root `MEMORY.md` before other files or commands.
+Skip work marked done and do not repeat failed approaches recorded there. At the
+end of every run, update its four bullets: Done, Worked, Failed - don't retry, Next.
+
 1. **L0** — AGENTS.md (this file): orientation & routing
 2. **L1** — CONTEXT.md: workspace overview, stage index, load tables
 3. **L2** — stages/{current}/CONTEXT.md: stage contract
