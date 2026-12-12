@@ -13,7 +13,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from typing import Iterator
+
+from cli_progress import (
+    DAILY_TASKS, WEEKLY_TASKS, PipelineProgress, ProgressReader,
+    ProgressReporter, TerminalRenderer,
+)
+from scripts.pipeline_diagnostics import LiveLogReader, TASK_DESCRIPTIONS, failure_summary
 
 BASE = Path(__file__).resolve().parents[1]
 RUNS = BASE / 'logs' / 'automation'
@@ -129,55 +136,136 @@ def stop_tree(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def execute(step: Step, directory: Path, python: Path) -> dict:
+def execute(step: Step, directory: Path, python: Path,
+            progress: ProgressReporter | None = None) -> dict:
     started = time.monotonic()
     command = [str(python), '-u', '-m', step.module, *step.args]
     log = directory / f'{step.name}.log'
     result = {'name': step.name, 'command': command, 'log': str(log), 'status': 'failed'}
     env = {**os.environ, 'PYTHONUNBUFFERED': '1', 'PYTHONIOENCODING': 'utf-8'}
+    reader = None
+    live_log = None
+    if progress is not None:
+        progress_path = (directory / f'{step.name}.progress.json').resolve()
+        env.update(FH_PROGRESS_FILE=str(progress_path), FH_PROGRESS_TASK=step.name)
+        reader = ProgressReader(progress_path, step.name, progress)
+        if progress.renderer is not None:
+            live_log = LiveLogReader(log, step.name, progress.renderer)
     try:
         with log.open('w', encoding='utf-8') as stream:
             process = subprocess.Popen(command, cwd=BASE, env=env, stdout=stream,
                                        stderr=subprocess.STDOUT, start_new_session=os.name != 'nt')
             try:
-                code = process.wait(timeout=step.timeout)
+                if reader is None:
+                    code = process.wait(timeout=step.timeout)
+                else:
+                    deadline = time.monotonic() + step.timeout
+                    while True:
+                        reader.poll()
+                        if live_log is not None:
+                            live_log.poll()
+                        progress.refresh()
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(command, step.timeout)
+                        try:
+                            code = process.wait(timeout=min(.2, remaining))
+                            reader.poll()
+                            if live_log is not None:
+                                live_log.poll()
+                            break
+                        except subprocess.TimeoutExpired:
+                            if time.monotonic() >= deadline:
+                                raise
             except subprocess.TimeoutExpired:
                 stop_tree(process)
+                stream.seek(0, os.SEEK_END)
+                stream.write(f'\nTimed out after {step.timeout} seconds; child process tree stopped.\n')
                 result['status'] = 'timeout'
             except BaseException:
                 stop_tree(process)
+                stream.seek(0, os.SEEK_END)
+                traceback.print_exc(file=stream)
                 raise
             else:
                 result.update(exit_code=code, status='succeeded' if code == 0 else 'failed')
     except OSError as exc:
         result['error'] = type(exc).__name__
+        try:
+            with log.open('a', encoding='utf-8') as stream:
+                traceback.print_exc(file=stream)
+        except OSError:
+            pass
     result['seconds'] = round(time.monotonic() - started, 3)
+    if result['status'] != 'succeeded':
+        result['diagnostic'] = failure_summary(log)
     return result
 
 
 def run(job: str, root: Path, python: Path, training_args: tuple[str, ...] = (),
-        public_only: bool = False) -> int:
+        public_only: bool = False, progress_mode: str = 'auto',
+        progress_weights: dict[str, float] | None = None) -> int:
     directory = root / f'{stamp()}-{job}'
     directory.mkdir(parents=True, exist_ok=False)
     report = {'job': job, 'started_at': datetime.now(timezone.utc).isoformat(),
               'directory': str(directory), 'public_only': public_only, 'status': 'running', 'steps': []}
     outcomes = {}
+    monitor = renderer = reporter = None
     try:
-        for step in plan(job, directory, training_args, public_only):
+        steps = plan(job, directory, training_args, public_only)
+        if job in {'daily', 'daily-local', 'weekly'} and progress_mode != 'off':
+            task_names = WEEKLY_TASKS if job == 'weekly' else DAILY_TASKS
+            monitor = PipelineProgress(task_names, weights=progress_weights)
+            heading = ('FOOTBALL HERITAGE - WEEKLY RETRAIN' if job == 'weekly'
+                       else 'FOOTBALL HERITAGE - DAILY PIPELINE')
+            renderer = TerminalRenderer(monitor, mode=progress_mode, heading=heading)
+            reporter = ProgressReporter(monitor, renderer)
+            scheduled = {step.name for step in steps}
+            for name in task_names:
+                if name not in scheduled:
+                    reporter.skip(name, 'Omitted by this job configuration')
+            renderer.__enter__()
+        for step in steps:
             blocked = [name for name in step.needs if outcomes.get(name) != 'succeeded']
             if blocked:
                 result = {'name': step.name, 'status': 'blocked', 'dependencies': blocked}
+                if reporter is not None:
+                    reporter.skip(step.name, 'Blocked by: ' + ', '.join(blocked), blocked=True)
             else:
-                print(f'[{job}] {step.name}', flush=True)
-                result = execute(step, directory, python)
+                if reporter is None:
+                    print(f'[{job}] {step.name}', flush=True)
+                    result = execute(step, directory, python)
+                else:
+                    reporter.start(step.name)
+                    renderer.log(step.name, TASK_DESCRIPTIONS.get(step.name, step.module))
+                    renderer.log(step.name, f'Module: {step.module}; timeout: {step.timeout}s; log: {directory / (step.name + ".log")}')
+                    result = execute(step, directory, python, progress=reporter)
+                    if result['status'] == 'succeeded':
+                        reporter.complete(step.name)
+                    else:
+                        message = result.get('error') or ('Timed out' if result['status'] == 'timeout'
+                            else f"Exit code {result.get('exit_code', 'unknown')}")
+                        if result.get('diagnostic'):
+                            message += ': ' + result['diagnostic']
+                        reporter.fail(step.name, f"{message}; details: {result.get('log', directory)}")
             outcomes[step.name] = result['status']
             report['steps'].append(result)
             atomic_json(directory / 'run.json', report)
         report['status'] = 'succeeded' if all(v == 'succeeded' for v in outcomes.values()) else 'failed'
     except BaseException as exc:
         report.update(status='interrupted', error=type(exc).__name__)
+        if monitor is not None:
+            for task in monitor.snapshot():
+                if task.status == 'RUN':
+                    monitor.fail(task.name, type(exc).__name__)
+                elif task.status == 'WAIT':
+                    monitor.skip(task.name, 'Pipeline interrupted', blocked=True)
         raise
     finally:
+        if monitor is not None:
+            monitor.finish(report['status'])
+        if renderer is not None:
+            renderer.close()
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
         atomic_json(directory / 'run.json', report)
         atomic_json(root / f'latest-{job}.json', report)
@@ -196,7 +284,8 @@ def doctor() -> int:
             checks.append({'check': name, 'ok': True, 'version': getattr(module, '__version__', 'installed')})
         except Exception as exc:
             checks.append({'check': name, 'ok': False, 'error': type(exc).__name__})
-    scraper = BASE / '.venv-scrapling/Scripts/python.exe'
+    from scraping_runtime import scraping_python
+    scraper = scraping_python()
     checks.append({'check': 'scrapling_python', 'ok': scraper.is_file()})
     if scraper.is_file():
         probe = subprocess.run([str(scraper), '-c', 'import scrapling'], capture_output=True, timeout=30)
@@ -239,6 +328,10 @@ def main() -> int:
     parser.add_argument('job', choices=['daily', 'daily-local', 'markets', 'weekly', 'report', 'doctor', 'status'])
     parser.add_argument('--dry-run', action='store_true', help='Print the plan without running jobs or creating files')
     parser.add_argument('--run-root', type=Path, default=RUNS)
+    parser.add_argument('--progress', choices=['auto', 'plain', 'off'], default='auto',
+                        help='Daily/weekly monitor: auto detects terminals; plain emits lines; off keeps legacy output')
+    parser.add_argument('--progress-weights', type=Path,
+                        help='Optional JSON object of positive weights keyed by this job\'s task identifiers')
     parser.add_argument('--public-only', action='store_true',
                         help='Daily: skip paid Odds API fetches; retain official fixtures and public collectors')
     parser.add_argument('--training-args', nargs=argparse.REMAINDER, default=[], help='Weekly trainer options; must be last')
@@ -249,6 +342,15 @@ def main() -> int:
         parser.error('--public-only is for daily jobs only')
     if any(x == '--output-dir' or x.startswith('--output-dir=') for x in args.training_args):
         parser.error('Unattended training always writes a new candidate; --output-dir is not allowed')
+    weights = None
+    if args.progress_weights is not None:
+        try:
+            weights = json.loads(args.progress_weights.read_text(encoding='utf-8'))
+            if not isinstance(weights, dict):
+                raise ValueError('Expected a JSON object')
+            PipelineProgress(WEEKLY_TASKS if args.job == 'weekly' else DAILY_TASKS, weights=weights)
+        except (OSError, ValueError, TypeError) as exc:
+            parser.error(f'Invalid --progress-weights: {exc}')
     os.chdir(BASE)
     root = args.run_root.resolve()
     if args.dry_run:
@@ -264,7 +366,8 @@ def main() -> int:
         return int(not rows or any(row['status'] != 'succeeded' for row in rows))
     try:
         with pipeline_lock(BASE / 'logs/automation/pipeline.lock'):
-            return run(args.job, root, Path(sys.executable), tuple(args.training_args), args.public_only)
+            return run(args.job, root, Path(sys.executable), tuple(args.training_args), args.public_only,
+                       args.progress, weights)
     except AlreadyRunning:
         print('Another pipeline job holds the lock. Retry after it finishes.', file=sys.stderr)
         return 75

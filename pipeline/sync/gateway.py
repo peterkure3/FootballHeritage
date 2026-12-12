@@ -246,6 +246,8 @@ def run_one(remote, stream, executor=execute, *, raise_errors=False):
         if bool(envelope.get("admin")) != bool(rule["admin"] or refresh):
             raise ValueError("Authorization classification mismatch")
         if envelope.get("admin"):
+            # Identity is always taken from the durable job owner, never request data.
+            envelope = {**envelope, 'admin_id': str(job['owner_id'])}
             with remote, remote.cursor() as cursor:
                 cursor.execute(
                     "SELECT 1 FROM users WHERE id=%s AND is_active AND role IN ('admin','superadmin') AND (locked_until IS NULL OR locked_until<NOW())",
@@ -309,10 +311,13 @@ def main():
     from dotenv import load_dotenv
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env", type=Path, required=True)
+    parser.add_argument("--env", type=Path, help="Optional private env file; containers use injected variables")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    load_dotenv(args.env, override=False)
+    if args.env is not None:
+        if not args.env.is_file():
+            parser.error("The private gateway environment file does not exist")
+        load_dotenv(args.env, override=False)
     stream = str(uuid.UUID(os.environ["SYNC_GATEWAY_STREAM_ID"]))
     stop = threading.Event()
     for name in ("SIGINT", "SIGTERM"):

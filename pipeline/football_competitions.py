@@ -4,6 +4,7 @@
 LEAGUES = [
     ('PL', 'Premier League', 'England', 'soccer_epl'),
     ('CL', 'UEFA Champions League', 'International', 'soccer_uefa_champs_league'),
+    ('UNL', 'UEFA Nations League', 'International', 'soccer_uefa_nations_league'),
     ('PD', 'Primera Division', 'Spain', 'soccer_spain_la_liga'),
     ('BL1', 'Bundesliga', 'Germany', 'soccer_germany_bundesliga'),
     ('SA', 'Serie A', 'Italy', 'soccer_italy_serie_a'),
@@ -16,6 +17,8 @@ LEAGUES = [
 DISPLAY_NAMES = {'Primera Division': 'La Liga'}
 PUBLIC_LEAGUES = {(country, name) for _, name, country, _ in LEAGUES}
 PUBLIC_LEAGUES.add(('Spain', 'La Liga'))
+PUBLIC_LEAGUES.update({(region, 'UEFA Nations League') for region in
+                      ('Europe', 'UEFA', 'International Teams')})
 PUBLIC_LEAGUES.update({('Spain', 'LaLiga'), ('Portugal', 'Liga Portugal'),
                       ('Brazil', 'Brasileiro Serie A')})
 COMPETITION_ALIASES = {}
@@ -28,6 +31,8 @@ COMPETITION_ALIASES.update({
     'Spain La Liga': 'Primera Division', 'Spain - La Liga': 'Primera Division',
     'UEFA - Champions League': 'UEFA Champions League',
     'Europe - UEFA Champions League': 'UEFA Champions League',
+    'Europe - UEFA Nations League': 'UEFA Nations League',
+    'UEFA - Nations League': 'UEFA Nations League',
     'Liga Portugal': 'Primeira Liga', 'Brasileir\u00e3o S\u00e9rie A': 'Campeonato Brasileiro S\u00e9rie A',
     'Brasileiro Serie A': 'Campeonato Brasileiro S\u00e9rie A',
 })
@@ -42,6 +47,8 @@ def canonical_competition(name: str, country: str | None = None) -> str | None:
     allowed = {expected}
     if canonical == 'UEFA Champions League':
         allowed.update({'Europe', 'UEFA', 'International Clubs'})
+    if canonical == 'UEFA Nations League':
+        allowed.update({'Europe', 'UEFA', 'International Teams'})
     if country and country not in allowed:
         return None
     return canonical

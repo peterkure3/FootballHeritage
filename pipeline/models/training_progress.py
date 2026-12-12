@@ -6,13 +6,15 @@ import shutil
 import sys
 import threading
 import time
+from typing import Callable
 
 
 class TrainingProgress:
     """Report completed stages; ETA is approximate, never invented within a fit."""
 
     def __init__(self, total: int, logger: logging.Logger, stream=None,
-                 interval: float = None, clock=time.monotonic) -> None:
+                 interval: float = None, clock=time.monotonic,
+                 on_advance: Callable[[int, int], None] | None = None) -> None:
         self.total = total
         self.logger = logger
         self.stream = stream if stream is not None else sys.stderr
@@ -28,6 +30,14 @@ class TrainingProgress:
         self.lock = threading.RLock()
         self.stopped = threading.Event()
         self.thread = None
+        self.on_advance = on_advance
+
+    def _notify(self) -> None:
+        if self.on_advance is not None:
+            try:
+                self.on_advance(self.completed, self.total)
+            except Exception:
+                self.logger.warning('Optional progress callback unavailable', exc_info=True)
 
     @staticmethod
     def duration(seconds: float) -> str:
@@ -76,6 +86,7 @@ class TrainingProgress:
         self.started = self.stage_started = self.clock()
         self.thread = threading.Thread(target=self._heartbeat, daemon=True)
         self.thread.start()
+        self._notify()
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
@@ -100,4 +111,5 @@ class TrainingProgress:
             self.finished_seconds += self.clock() - self.stage_started
             self.completed += 1
             self.stage_started = self.clock()
+        self._notify()
         self.refresh()

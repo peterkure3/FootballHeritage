@@ -1,4 +1,8 @@
 [
+  {"method":"GET","path":"admin-operations/tasks","admin":true,"side_effect":false,"ttl_seconds":1},
+  {"method":"GET","path":"admin-operations/runs","admin":true,"side_effect":false,"ttl_seconds":1},
+  {"method":"GET","path":"admin-operations/runs/{run_id}","admin":true,"side_effect":false,"ttl_seconds":1},
+  {"method":"POST","path":"admin-operations/runs","admin":true,"side_effect":true,"ttl_seconds":1},
   {
     "method": "GET",
     "path": "sport-schedule/{sport}",

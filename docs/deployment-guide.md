@@ -46,5 +46,10 @@ project selection. Do not repurpose or promote staging implicitly.
    branch/reconciliation state. Request approval for the exact production release
    and any required credential changes only when this evidence is reviewable.
 
-The Python pipeline, local PostgreSQL, training and scheduler stay on Windows.
-No tunnel, public FastAPI endpoint or inbound Windows database port is required.
+The historical deployment above leaves Python and source PostgreSQL on Windows.
+For operation with that computer off, use the new
+[cloud worker deployment](../deploy/cloud/README.md). It runs the producer
+databases, scheduled refreshes, publisher and gateway on an always-on Linux host,
+retaining the existing hosted application API and publication stream. Moving the
+source data and model artifacts is required before cutover. No tunnel, public
+FastAPI endpoint or inbound Windows database port is required.

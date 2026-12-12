@@ -11,11 +11,11 @@ from scripts import run_pipeline as runner
 
 class AutomationTests(unittest.TestCase):
     def test_failed_dependency_blocks_consumer_but_not_independent_work(self):
-        steps = [runner.Step('fetch', 'unused'),
-                 runner.Step('load', 'unused', needs=('fetch',)),
-                 runner.Step('settle', 'unused')]
-        def execute(step, directory, python):
-            return {'name': step.name, 'status': 'failed' if step.name == 'fetch' else 'succeeded'}
+        steps = [runner.Step('football_fetch', 'unused'),
+                 runner.Step('load', 'unused', needs=('football_fetch',)),
+                 runner.Step('regional', 'unused')]
+        def execute(step, directory, python, **kwargs):
+            return {'name': step.name, 'status': 'failed' if step.name == 'football_fetch' else 'succeeded'}
         with tempfile.TemporaryDirectory() as tmp, patch.object(runner, 'plan', return_value=steps), patch.object(runner, 'execute', side_effect=execute) as calls:
             self.assertEqual(runner.run('daily', Path(tmp), Path(sys.executable)), 1)
             report = json.loads((Path(tmp) / 'latest-daily.json').read_text())

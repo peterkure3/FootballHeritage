@@ -125,3 +125,63 @@ not quantify parameter, structural, or distribution-shift uncertainty. Coverage
 must be aggregated over independent held-out games with sample counts and season
 labels; one game's interval does not establish calibration. No conformal coverage
 guarantee is claimed.
+
+## November 13/20 roundup experiments (2026-11-25)
+
+The implementation and measured results are recorded in
+`stages/03-build/output/sports-research-20261125/report.md`. Inputs and per-game
+predictions remain in `data/processed/roundup_20261125/`; production models and
+registries are untouched.
+
+- `scripts.collect_roundup_sources --output <new-directory>` freezes the permitted
+  Football Analytics CSV, JSON and documentation using Scrapling, preserving
+  retrieval times and hashes. Attribute Football Analytics under CC BY 4.0.
+- `scripts.benchmark_soccer_archive --capture <capture> --trials <edge-trials>
+  --history <dataset.parquet> --output <new-directory>` checks CSV/JSON parity,
+  preserves rounded source probabilities, joins exact reviewed identities and UTC
+  kickoffs to checksum-verified frozen trials, and compares a common fixture set
+  with a historical-score Poisson reconstruction. External probabilities become
+  public after settlement; no publication timestamp is fabricated. Reconstructed
+  Poisson forecasts and inherited availability assumptions remain explicit.
+- `scripts.benchmark_soccer_tabular --bundle <local-candidate> --output
+  <new-directory>` runs logistic, LightGBM and XGBoost on identical date-blocked
+  folds. The primary arm excludes market features. An explicitly labeled archive
+  odds sensitivity arm uses identical complete-case fixtures with and without
+  odds, and reports the normalized market comparator. It cannot establish strict
+  timestamp-verified market superiority.
+- `models.nba_roundup_benchmark --output <new-directory> --trees 100` filters to NBA
+  before features and splits, compares Elo/logistic/LightGBM/XGBoost, records
+  out-of-fold and historical holdout probabilities, and saves frozen research
+  reference models with hashes. Historical holdouts are exploratory. Market and
+  player arms remain unavailable without sufficient pre-cutoff evidence.
+- `models.nba_checkpoint_baseline --capture <PBP-capture> --output <new-directory>`
+  rechecks capture hashes and structural audits, then extracts Q1-end, halftime
+  and Q3-end states from event prefixes. Each game contributes once per checkpoint.
+  Training requires at least 200 games and 20 distinct UTC game days. Missing
+  possession, pregame strength and reviewed foul-state features are not invented.
+  Rebuilt retrospective scores do not establish live historical availability.
+
+`models.roundup_evaluation` provides binary reliability over **all** eligible
+games, paired UTC-day bootstrap intervals, fixed total/margin threshold diagnostics,
+temporal isotonic diagnostics, and earlier-fold-only blend fitting. Blend weights
+exclude outcomes unavailable at the next forecast cutoff. The overall adoption
+review requires every preregistered reference, and can only return eligibility for
+review, never activate a model. Temporal recalibration requires 100 earlier and
+100 later games; the 40-match soccer overlap did not qualify.
+
+The frozen NBA rule is in
+`data/processed/roundup_20261125/nba-verified/adoption_protocol.json`: final block
+2026-11-26 through 2027-02-24 (exclusive), at least 500 games across 30 UTC days,
+at least 1% relative log-loss improvement against both frozen logistic and
+timestamped de-vigged market references, paired-day log-loss interval entirely
+below zero, and no summed-Brier degradation. Forecasts must share the 60-minute
+pregame cutoff within 120 seconds. This is our prospective research rule, not a
+threshold claimed by the NBA Board project. No scheduled collector was created.
+
+`scripts.report_roundup_benchmarks --root <run-root> --output <new-directory>`
+assembles the evidence. `scripts.verify_roundup_benchmarks --root <run-root>
+--output <report-directory>` independently recomputes scores from saved forecasts
+and checks duplicate fixtures, chronology and artifact hashes. Run the four
+research test files named in its verification output separately. Current observed
+NBA odds coverage is zero after NBA-only filtering; the earlier eight-game number
+described the combined basketball corpus, not an NBA-only matched sample.

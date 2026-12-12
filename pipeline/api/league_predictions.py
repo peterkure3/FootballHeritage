@@ -4,10 +4,14 @@ import json
 import math
 from pathlib import Path
 
-from config import PROCESSED_DATA_DIR
+from config import MODEL_DIR, PROCESSED_DATA_DIR
+
+DEFAULT_SNAPSHOT = PROCESSED_DATA_DIR/'league_predictions.json'
+NATIONS_SNAPSHOT = PROCESSED_DATA_DIR/'nations_league_predictions.json'
+NATIONS_REGISTRY = MODEL_DIR/'nations_league/serving.json'
 
 
-def load_predictions(path: Path = PROCESSED_DATA_DIR/'league_predictions.json') -> dict:
+def _load_snapshot(path: Path) -> dict:
     try:
         payload = json.loads(path.read_text(encoding='utf-8'))
         if payload.get('schema_version') != 1:
@@ -18,6 +22,26 @@ def load_predictions(path: Path = PROCESSED_DATA_DIR/'league_predictions.json') 
         return {row['match_id']: row for row in rows}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
+
+
+def nations_active(candidate: dict) -> bool:
+    try:
+        entry = json.loads(NATIONS_REGISTRY.read_text(encoding='utf-8'))
+        return (entry.get('active') is True and candidate.get('active') is True
+            and candidate.get('competition') == entry.get('competition') == 'UEFA Nations League'
+            and candidate.get('model_kind') == 'international_nations_league'
+            and candidate.get('activation_id') == entry['activation_id']
+            and candidate.get('model_version') == entry['model_version'])
+    except (OSError,ValueError,KeyError,TypeError):
+        return False
+
+
+def load_predictions(path: Path = DEFAULT_SNAPSHOT) -> dict:
+    forecasts = _load_snapshot(path)
+    if path == DEFAULT_SNAPSHOT:
+        forecasts.update({identifier:row for identifier,row in _load_snapshot(NATIONS_SNAPSHOT).items()
+                          if nations_active(row)})
+    return forecasts
 
 
 def fixture_prediction(row, forecasts: dict, now: datetime) -> dict | None:
@@ -40,6 +64,7 @@ def fixture_prediction(row, forecasts: dict, now: datetime) -> dict | None:
             return None
         if abs(sum(probabilities.values()) - 1) >= .000001 or candidate['winner'] not in probabilities:
             return None
-        return {**candidate, 'status': 'current' if (now-generated).total_seconds() <= 86400 else 'stale', 'active': False}
+        return {**candidate, 'status': 'current' if (now-generated).total_seconds() <= 86400 else 'stale',
+                'active': nations_active(candidate)}
     except (ValueError, KeyError, TypeError):
         return None

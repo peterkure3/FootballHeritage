@@ -41,6 +41,14 @@ backend/scripts/update_admin_password.sql
 .env*
 !/.env.example
 .venv-*/
+/pipeline/r/.library/
+/pipeline/r/.downloads/
+/pipeline/r/.Rhistory
+/pipeline/r/.RData
+
+# Private cloud worker configuration and persistent runtime state.
+/deploy/cloud/*.env
+/deploy/cloud/state/
 
 # Locally trained models and research data (back up separately from source).
 /pipeline/models/model_store/

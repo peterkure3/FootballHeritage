@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from fastapi import APIRouter
+from api.admin_tasks import router as admin_tasks_router
 
 from api.routers.intelligence import router as intelligence_router
 from api.routers.predictions import router as predictions_router
@@ -27,6 +28,7 @@ from api.routers.betting_intel import router as betting_intel_router
 from api.routers.sport_schedule import router as sport_schedule_router
 
 router = APIRouter()
+router.include_router(admin_tasks_router)
 
 router.include_router(intelligence_router)
 router.include_router(predictions_router)

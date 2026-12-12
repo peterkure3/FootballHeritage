@@ -1,6 +1,6 @@
 """Manually update official UEFA Nations League regulation-time results.
 
-From the repository root:
+From the repository root:\
     pipeline\\.venv\\Scripts\\python.exe pipeline\\etl\\update_unl_results.py
     pipeline\\.venv\\Scripts\\python.exe pipeline\\etl\\update_unl_results.py --dry-run
 
