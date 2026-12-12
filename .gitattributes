@@ -6,3 +6,6 @@
 /backend/migrations/2024*.sql !text !eol
 /backend/migrations/2025*.sql !text !eol
 /backend/migrations/20260*.sql !text !eol
+
+# Sanitized admin migration has an explicitly reconciled LF checksum.
+/backend/migrations/20251024000001_add_admin_system.sql text eol=lf
