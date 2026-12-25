@@ -380,18 +380,24 @@ def main() -> int:
                 "password": "known-wrong-test-password",
             }
             endpoints = [second, restarted, second, restarted, second]
+
+            def failed_login(endpoint):
+                # Each process hashes two passwords at once and answers 429 beyond
+                # that. Retry like a client; a 429 must not count as a failure.
+                for _ in range(40):
+                    code = request(
+                        endpoint, "/api/v1/auth/login", method="POST", data=wrong
+                    )[0]
+                    if code != 429:
+                        break
+                    time.sleep(0.25)
+                return code
+
             with ThreadPoolExecutor(max_workers=5) as executor:
-                failures = list(
-                    executor.map(
-                        lambda endpoint: request(
-                            endpoint, "/api/v1/auth/login", method="POST", data=wrong
-                        )[0],
-                        endpoints,
-                    )
-                )
+                failures = list(executor.map(failed_login, endpoints))
             check(
                 all(code == 401 for code in failures),
-                "Five failed-password requests must be rejected",
+                f"Five failed-password requests must be rejected: {failures}",
             )
             verification = psycopg2.connect(destination)
             try:
