@@ -16,6 +16,7 @@ measures the container's CPU and memory, prices them at Railway's rates and save
 the total on the volume.
 
 - At 85% of `FH_BUDGET_USD`, scheduled jobs stop.
+- Below 400 MB of free disk, scheduled jobs stop.
 - At 100%, the database and all workers stop until the next billing period.
 
 The estimate excludes the volume (about $0.15 per GB each month) and network

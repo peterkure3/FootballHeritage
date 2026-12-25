@@ -46,6 +46,7 @@ PG_BIN = Path(os.getenv("FH_PG_BIN", "/usr/lib/postgresql/17/bin"))
 CGROUP = Path("/sys/fs/cgroup")
 APP_ID = 10001
 MONTH_SECONDS = 30 * 86400
+MINIMUM_FREE_BYTES = 400 * 1024**2
 
 
 def log(event: str, **fields) -> None:
@@ -340,6 +341,9 @@ def main() -> int:
             spent = budget.add(datetime.now(UTC), clock, *container_usage())
             enabled = (state / "ENABLED").exists()
             current = budget.allowed(enabled)
+            free = shutil.disk_usage(state).free
+            if free < MINIMUM_FREE_BYTES:
+                current.discard("jobs")  # Keep room for the database itself.
             if current != allowed:
                 log(
                     "workers_allowed",
@@ -347,6 +351,7 @@ def main() -> int:
                     enabled=enabled,
                     spent_usd=round(spent, 4),
                     limit_usd=budget_limit,
+                    free_gb=round(free / 1024**3, 2),
                 )
                 allowed = current
             over_budget = spent >= budget_limit
@@ -364,7 +369,12 @@ def main() -> int:
                 maintain_at = clock + 21600
             if clock >= report_at:
                 budget.save()
-                log("budget", limit_usd=budget_limit, **budget.state)
+                log(
+                    "budget",
+                    limit_usd=budget_limit,
+                    free_gb=round(free / 1024**3, 2),
+                    **budget.state,
+                )
                 report_at = clock + 300
             stop.wait(5)
     finally:
