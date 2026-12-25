@@ -21,7 +21,10 @@ from .neon_client import connect
 
 ROUTES = json.loads(Path(__file__).with_name("gateway_routes.json").read_text())
 PREWARM = [
-    *((f"sport-schedule/{sport}", []) for sport in ("nba", "ncaab", "nfl", "wnba", "college-football")),
+    *(
+        (f"sport-schedule/{sport}", [])
+        for sport in ("nba", "ncaab", "nfl", "wnba", "college-football")
+    ),
     ("intelligence/devigged-odds", []),
     ("intelligence/ev-bets", []),
     ("intelligence/arbitrage", []),
@@ -33,8 +36,14 @@ PREWARM = [
     ("predictions/versions", []),
     ("sport-models", []),
     ("betting-intel", []),
-    ("betting-intel/nba/settled-performance", [["days", "30"], ["page", "1"], ["page_size", "10"]]),
-    ("betting-intel/ncaab/settled-performance", [["days", "30"], ["page", "1"], ["page_size", "10"]]),
+    (
+        "betting-intel/nba/settled-performance",
+        [["days", "30"], ["page", "1"], ["page_size", "10"]],
+    ),
+    (
+        "betting-intel/ncaab/settled-performance",
+        [["days", "30"], ["page", "1"], ["page_size", "10"]],
+    ),
     ("fpl/advice", []),
     ("ncaab/games", [["limit", "50"]]),
     ("suggested-parlays", []),
@@ -45,7 +54,7 @@ PREWARM = [
 def fresh_until(path, payload, evaluated_at, ttl_seconds):
     """Expire ranking views before any visible kickoff or evidence-age boundary."""
     deadline = evaluated_at + timedelta(seconds=ttl_seconds)
-    if path.endswith('/settled-performance'):
+    if path.endswith("/settled-performance"):
         return deadline
     market_view = path.startswith(
         (
@@ -69,7 +78,7 @@ def fresh_until(path, payload, evaluated_at, ttl_seconds):
                 if not isinstance(value, str):
                     continue
                 try:
-                    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    timestamp = datetime.fromisoformat(value)
                     if timestamp.tzinfo is None:
                         timestamp = timestamp.replace(tzinfo=UTC)
                 except ValueError:

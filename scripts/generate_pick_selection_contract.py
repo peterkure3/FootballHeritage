@@ -93,7 +93,7 @@ def main():
     result = {
         "synthetic_test_data_only": True,
         "python_source_sha256": hashlib.sha256(
-            (ROOT / "pipeline/api/ai_picks.py").read_bytes()
+            (ROOT / "pipeline/api/ai_picks.py").read_bytes().replace(b"\r\n", b"\n")
         ).hexdigest(),
         "cases": cases,
     }
