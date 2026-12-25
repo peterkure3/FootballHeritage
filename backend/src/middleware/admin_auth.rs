@@ -83,18 +83,25 @@ where
                 // Extract token
                 if let Some(token) = auth_header.strip_prefix("Bearer ") {
                     // Validate token
-                    info!(
-                        "Validating token for admin access: {}...",
-                        &token[..20.min(token.len())]
-                    );
                     match auth_service.validate_token(token) {
-                        Ok(claims) => {
+                        Ok(mut claims) => {
                             info!(
                                 "Token validated successfully. User: {}, Role: {}",
                                 claims.email, claims.role
                             );
                             // Check if user has admin or superadmin role
-                            if claims.role == "admin" || claims.role == "superadmin" {
+                            let current_role =
+                                match req.app_data::<actix_web::web::Data<sqlx::PgPool>>() {
+                                    Some(pool) => crate::features::identity(req.request(), pool)
+                                        .await
+                                        .ok()
+                                        .map(|(_, role)| role),
+                                    None => None,
+                                };
+                            if let Some(role) = current_role
+                                .filter(|role| matches!(role.as_str(), "admin" | "superadmin"))
+                            {
+                                claims.role = role;
                                 // Store claims in request extensions for later use
                                 req.extensions_mut().insert(claims.clone());
 
@@ -141,11 +148,13 @@ where
 // ============================================================================
 
 /// Middleware factory for requiring superadmin role
+#[allow(dead_code)] // Reserved for routes that require stricter access than RequireAdmin.
 pub struct RequireSuperAdmin {
     auth_service: Rc<AuthService>,
 }
 
 impl RequireSuperAdmin {
+    #[allow(dead_code)]
     pub fn new(auth_service: Rc<AuthService>) -> Self {
         Self { auth_service }
     }
@@ -171,6 +180,7 @@ where
     }
 }
 
+#[allow(dead_code)]
 pub struct RequireSuperAdminMiddleware<S> {
     service: Rc<S>,
     auth_service: Rc<AuthService>,
@@ -204,9 +214,18 @@ where
                 if let Some(token) = auth_header.strip_prefix("Bearer ") {
                     // Validate token
                     match auth_service.validate_token(token) {
-                        Ok(claims) => {
+                        Ok(mut claims) => {
                             // Check if user has superadmin role
-                            if claims.role == "superadmin" {
+                            let current_role =
+                                match req.app_data::<actix_web::web::Data<sqlx::PgPool>>() {
+                                    Some(pool) => crate::features::identity(req.request(), pool)
+                                        .await
+                                        .ok()
+                                        .map(|(_, role)| role),
+                                    None => None,
+                                };
+                            if current_role.as_deref() == Some("superadmin") {
+                                claims.role = "superadmin".into();
                                 // Store claims in request extensions
                                 req.extensions_mut().insert(claims.clone());
 

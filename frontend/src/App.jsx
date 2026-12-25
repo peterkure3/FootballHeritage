@@ -9,6 +9,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
 import useAuthStore from "./stores/authStore";
 import ErrorBoundary from "./components/ErrorBoundary";
+import AdminFeatures from './pages/AdminFeatures';
+import { FeatureBoundary } from './features/FeatureAccess';
 
 // Pages
 import Login from "./pages/Login";
@@ -43,6 +45,7 @@ import PlayerProps from "./pages/PlayerProps";
 import HomePage, { StoryPage } from './heritage/HomePage';
 import SportPage, { TeamsPage } from './heritage/SportPage';
 import { BestPicksPage, AiChatPage } from './heritage/AiPages';
+import BettingIntel from './heritage/BettingIntel';
 import MainNavbar from './heritage/MainNavbar';
 import Landing from './landing/Landing';
 import LandingNavbar from './landing/LandingNavbar';
@@ -120,7 +123,7 @@ function App() {
         <Router>
           <div className="min-h-screen heritage-app" style={{ background: 'var(--color-surface, #f0f2ef)' }}>
           <ApplicationNavbar />
-          <Routes>
+          <FeatureBoundary><Routes>
             <Route path="/app" element={<HomePage />} />
             <Route path="/sport/:sport" element={<SportPage />} />
             <Route path="/sport/:sport/:section" element={<SportPage />} />
@@ -245,6 +248,9 @@ function App() {
               path="/ai-picks/chat"
               element={<AiChatPage />}
             />
+            <Route path="/ai-picks/intelligence" element={<BettingIntel />} />
+            <Route path="/ai-picks/intelligence/:sport" element={<BettingIntel />} />
+            <Route path="/ai-picks/intelligence/:sport/:view" element={<BettingIntel />} />
             <Route
               path="/player-props"
               element={
@@ -311,6 +317,7 @@ function App() {
               <Route path="revenue" element={<AdminRevenue />} />
               <Route path="sportsgpt" element={<AdminSportsGPT />} />
               <Route path="settings" element={<AdminSettings />} />
+              <Route path="features" element={<AdminFeatures />} />
               <Route path="logs" element={<AdminLogs />} />
             </Route>
 
@@ -335,7 +342,7 @@ function App() {
                 </div>
               }
             />
-          </Routes>
+          </Routes></FeatureBoundary>
         </div>
 
         {/* Toast Notifications */}

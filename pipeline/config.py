@@ -5,6 +5,7 @@ Contains API keys, database URIs, file paths, and other settings.
 
 import os
 from pathlib import Path
+from urllib.parse import quote
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -54,7 +55,9 @@ DB_NAME = os.getenv("DB_NAME", "football_betting")
 DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 
-DATABASE_URI = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+DATABASE_URI = os.getenv("DATABASE_URL") or (
+    f"postgresql://{quote(DB_USER, safe='')}:{quote(DB_PASSWORD, safe='')}@{DB_HOST}:{DB_PORT}/{quote(DB_NAME, safe='')}"
+)
 
 # Data Source Paths
 FOOTBALL_DATA_ORG_DIR = RAW_DATA_DIR / "football_data_org"
@@ -63,7 +66,7 @@ NCAA_API_DIR = RAW_DATA_DIR / "ncaa_api"
 HISTORICAL_CSV_DIR = RAW_DATA_DIR / "historical"
 
 # Model Configuration
-MODEL_VERSION = "2.0.0"  # Enhanced ensemble model with calibration
+MODEL_VERSION = os.getenv("MODEL_VERSION", "2.0.0")  # Activate only a reviewed candidate bundle.
 MODEL_NAME = f"model_v{MODEL_VERSION}.pkl"
 MODEL_PATH = MODEL_DIR / MODEL_NAME
 
