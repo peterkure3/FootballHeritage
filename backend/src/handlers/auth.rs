@@ -64,7 +64,7 @@ pub async fn register(
         &pool,
         &config,
         "register",
-        &ip_address,
+        &crate::utils::rate_limit_key(&ip_address),
         config.register_rate_limit_per_hour,
         3600,
     )
@@ -207,7 +207,7 @@ pub async fn login(
         &pool,
         &config,
         "login",
-        &ip_address,
+        &crate::utils::rate_limit_key(&ip_address),
         config.login_rate_limit_per_minute,
         60,
     )

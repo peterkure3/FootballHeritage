@@ -284,6 +284,49 @@ def verify_public_queue_limits(base, platform_base, destination) -> None:
         connection.close()
 
 
+def verify_shared_limit_subjects(base, destination) -> None:
+    """Rotating addresses inside one IPv6 /64 must not reset shared limits."""
+    connection = psycopg2.connect(destination)
+    try:
+        for path, body, expected in (
+            (
+                "login",
+                {"email": "nobody@example.test", "password": "wrong-password"},
+                401,
+            ),
+            (
+                "register",
+                {
+                    "email": "minor@example.test",
+                    "password": "Test-only!1",
+                    "first_name": "Test",
+                    "last_name": "Minor",
+                    "date_of_birth": "2020-01-01",
+                },
+                400,
+            ),
+        ):
+            with connection, connection.cursor() as cursor:
+                cursor.execute("DELETE FROM request_rate_limits")
+            for address in ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", "2001:db8:9::1"):
+                status, _ = request(
+                    base,
+                    "/api/v1/auth/" + path,
+                    method="POST",
+                    data=body,
+                    extra_headers={"X-Forwarded-For": address},
+                )
+                check(status == expected, f"Unexpected {path} status: {status}")
+            with connection, connection.cursor() as cursor:
+                cursor.execute("SELECT hits FROM request_rate_limits ORDER BY hits")
+                check(
+                    cursor.fetchall() == [(1,), (2,)],
+                    f"One /64 must share one {path} counter",
+                )
+    finally:
+        connection.close()
+
+
 def main() -> int:
     source = os.getenv("SESSION_TEST_DATABASE_URL") or dotenv_values(
         ROOT / "pipeline/.env"
@@ -615,6 +658,14 @@ def main() -> int:
                 restarted,
                 start(binary, {**environment, "VERCEL": "1"}, log, processes)[0],
                 destination,
+            )
+            shared = {
+                **environment,
+                "VERCEL": "1",
+                "DISTRIBUTED_RATE_LIMITS": "true",
+            }
+            verify_shared_limit_subjects(
+                start(binary, shared, log, processes)[0], destination
             )
             print(
                 json.dumps(
