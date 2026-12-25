@@ -68,6 +68,22 @@ class HostTests(unittest.TestCase):
             (root / "memory.current").write_text("1048576\n")
             self.assertEqual(supervisor.container_usage(root), (2.5, 1048576))
 
+    def test_reads_cached_file_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "memory.stat").write_text("anon 5\nfile 4096\nfile_mapped 7\n")
+            self.assertEqual(supervisor.cached_bytes(root), 4096)
+
+    @unittest.skipUnless(hasattr(os, "posix_fadvise"), "Linux only")
+    def test_releasing_cache_keeps_file_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nested" / "data.bin"
+            path.parent.mkdir()
+            path.write_bytes(b"evidence")
+            (path.parent / "link").symlink_to(path)
+            self.assertEqual(supervisor.release_cache(Path(directory)), 1)
+            self.assertEqual(path.read_bytes(), b"evidence")
+
     def test_prune_keeps_recent_and_newest_runs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

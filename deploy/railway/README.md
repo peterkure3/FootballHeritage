@@ -19,6 +19,9 @@ the total on the volume.
 - Below 400 MB of free disk, scheduled jobs stop.
 - At 100%, the database and all workers stop until the next billing period.
 
+Railway bills file cache as memory. The supervisor releases cached volume files when
+the cache passes 200 MB.
+
 The estimate excludes the volume (about $0.15 per GB each month) and network
 traffic. Compare it with `railway usage` and adjust the budget if they differ.
 
