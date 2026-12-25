@@ -24,7 +24,8 @@ export function isPublicRead(url, method = 'GET') {
  */
 export async function readWithSharedCache(send, url, options, token) {
   if (!isPublicRead(url, options.method)) return send(url, options);
-  const { headers: _headers, ...anonymous } = options;
+  const anonymous = { ...options };
+  delete anonymous.headers;
   const response = await send(url, anonymous);
   // A feature can be limited to signed-in roles; those users get their own copy.
   return token && [401, 403].includes(response.status) ? send(url, options) : response;
