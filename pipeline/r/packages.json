@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "resolved_at": "2026-11-08",
+  "packages": {
+    "oddsapiR": {"version": "1.0.1", "repository": "sportsdataverse/oddsapiR", "sha": "e47baeffeeab97b45fe9d55492d32918babf5cc1"},
+    "hoopR": {"version": "3.2.0", "repository": "sportsdataverse/hoopR", "sha": "414571b26c7e51440c454d06fb4ce14ea3705950"},
+    "ncaahoopR": {"version": "1.8.10", "repository": "lbenz730/ncaahoopR", "sha": "db345c48914e2bdf3a5f92df55f936f3d0c545de"}
+  }
+}

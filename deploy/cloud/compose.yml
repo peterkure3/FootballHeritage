@@ -1,0 +1,69 @@
+name: footballheritage-cloud
+
+x-runtime: &runtime
+  image: footballheritage-cloud-worker:local
+  build:
+    context: ../..
+    dockerfile: pipeline/cloud.Dockerfile
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 60s
+  env_file: [common.env]
+  environment: &producer-environment
+    DATABASE_URL: postgresql://fh_producer:${PRODUCER_DB_PASSWORD:?required}@producer-db/football_betting
+    HERITAGE_DATABASE_URL: postgresql://fh_producer:${PRODUCER_DB_PASSWORD:?required}@producer-db/football_heritage
+    PIPELINE_DATABASE_URL: postgresql://fh_producer:${PRODUCER_DB_PASSWORD:?required}@producer-db/football_betting
+    BACKEND_DATABASE_URL: postgresql://fh_producer:${PRODUCER_DB_PASSWORD:?required}@producer-db/football_heritage
+  volumes:
+    - ./state/data:/app/pipeline/data
+    - ./state/models:/app/pipeline/models/model_store
+    - ./state/logs:/app/pipeline/logs
+  depends_on:
+    producer-db: {condition: service_healthy}
+  networks: [producer, outbound]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: '3'}
+
+services:
+  producer-db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?required}
+      PRODUCER_DB_PASSWORD: ${PRODUCER_DB_PASSWORD:?required}
+    volumes:
+      - producer-db:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/010-producer.sql:ro
+    networks: [producer]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d postgres]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+
+  jobs:
+    <<: *runtime
+    command: [python, -m, scripts.cloud_worker]
+
+  publisher:
+    <<: *runtime
+    env_file: [common.env, publisher.env]
+    environment:
+      <<: *producer-environment
+      SYNC_LOCAL_DATABASE_URL: postgresql://fh_producer:${PRODUCER_DB_PASSWORD:?required}@producer-db/football_betting
+    command: [python, -m, sync.scheduler]
+
+  gateway:
+    <<: *runtime
+    env_file: [common.env, gateway.env]
+    command: [python, -m, sync.gateway]
+
+networks:
+  producer: {internal: true}
+  outbound: {}
+volumes:
+  producer-db:

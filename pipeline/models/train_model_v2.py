@@ -16,7 +16,6 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.frozen import FrozenEstimator
 from sklearn.preprocessing import LabelEncoder
-from threadpoolctl import threadpool_limits
 import xgboost as xgb
 
 sys.path.append(str(Path(__file__).parent.parent))
@@ -28,6 +27,9 @@ from models.features import FEATURE_SCHEMA_VERSION, FEATURE_NAMES, build_feature
 from models.ensemble import TemporalStackingClassifier
 from models.validation import chronological_split, probability_metrics
 from models.selection import fit_odds_aware
+from models.training_progress import TrainingProgress
+from models.training_resources import training_threads
+from cli_progress import ProgressReporter
 
 logger = setup_logger(__name__, LOG_LEVEL)
 MODEL_VERSION = "2.1.0"
@@ -91,7 +93,9 @@ def dataset_report(fixtures: pd.DataFrame, splits: dict) -> dict:
 
 
 def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
-                dry_run: bool = False, strategy: str = "odds-aware") -> dict:
+                dry_run: bool = False, strategy: str = "odds-aware", *,
+                selection_max_rows: int = None, logistic_max_iter: int = 2000,
+                logistic_solver: str = "lbfgs") -> dict:
     df = load_training_data()
     X, fixtures = build_feature_frame(df)
     mask = fixtures.result.notna()
@@ -112,25 +116,38 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
             raise ValueError(f"{name} period must contain all three classes")
     train, tune, calibration, test = [splits[k] for k in ["train", "tune", "calibration", "test"]]
     selection = None
+    work = ProgressReporter.from_environment()
+    selection_stages = 12
+    work_total = selection_stages + 2 if strategy == 'odds-aware' else 5
+    work.update('football_candidate', 0, work_total, 'completed training stages')
     if strategy == "odds-aware":
         logger.info("Selecting separate market and history experts on the tuning period")
-        with threadpool_limits(limits=threads):
-            calibrated, selection = fit_odds_aware(X, y, splits, trees)
+        with training_threads(threads), TrainingProgress(total=selection_stages, logger=logger,
+                on_advance=lambda completed, _total: work.update(
+                    'football_candidate', completed, work_total, 'completed training stages')) as progress:
+            calibrated, selection = fit_odds_aware(
+                X, y, splits, trees, progress=progress, selection_max_rows=selection_max_rows,
+                logistic_max_iter=logistic_max_iter, logistic_solver=logistic_solver, threads=threads)
         # These are selection-period scores before development refitting.
         tune_metrics = selection["market"]["tuning"][selection["market"]["selected"]]
     elif strategy == "stacking":
         model = create_ensemble_model(trees, threads)
         logger.info("Training chronological ensemble for tuning-period evaluation")
         model.fit(X.iloc[train], y[train], dates=fixtures.iloc[train].date)
+        work.update('football_candidate', 1, work_total, 'completed training stages')
         tune_metrics = probability_metrics(y[tune], model.predict_proba(X.iloc[tune]), list(encoder.classes_))
         logger.info("Refitting on train+tune, leaving calibration and test untouched")
         development = np.concatenate([train, tune])
         model.fit(X.iloc[development], y[development], dates=fixtures.iloc[development].date)
+        work.update('football_candidate', 2, work_total, 'completed training stages')
         calibrated = CalibratedClassifierCV(FrozenEstimator(model), method="sigmoid", cv=2)
         calibrated.fit(X.iloc[calibration], y[calibration])
+        work.update('football_candidate', 3, work_total, 'completed training stages')
     else:
         raise ValueError(f"Unknown model strategy: {strategy}")
-    probabilities = calibrated.predict_proba(X.iloc[test])
+    # Histogram inference also uses OpenMP; keep evaluation within the same CPU budget.
+    with training_threads(threads):
+        probabilities = calibrated.predict_proba(X.iloc[test])
     test_metrics = probability_metrics(y[test], probabilities, list(encoder.classes_))
     baseline_columns = ["fair_away_prob", "fair_draw_prob", "fair_home_prob"]
     covered = X.iloc[test].odds_missing.eq(0).to_numpy()
@@ -143,6 +160,7 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
         for league in fixtures.iloc[test].competition.dropna().unique():
             subset = fixtures.iloc[test].competition.eq(league).to_numpy()
             by_league[str(league)] = probability_metrics(y[test][subset], probabilities[subset], list(encoder.classes_))
+    work.update('football_candidate', work_total - 1, work_total, 'completed training stages')
     dataset_path = output_dir / "dataset.parquet"
     fixtures.to_parquet(dataset_path, index=False)
     missing = ~covered
@@ -154,12 +172,15 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
                "market_comparison": comparison, "test_by_competition": by_league,
                "test_without_odds": probability_metrics(y[test][missing], probabilities[missing], list(encoder.classes_)) if missing.any() else None,
                "selection": selection,
-               "parameters": {"trees": trees, "threads": threads, "strategy": strategy}, "status": "candidate",
+               "parameters": {"trees": trees, "threads": threads, "strategy": strategy,
+                              "selection_max_rows": selection_max_rows, "logistic_max_iter": logistic_max_iter,
+                              "logistic_solver": logistic_solver}, "status": "candidate",
                "dependencies": {name: package_version(name) for name in ["numpy", "pandas", "scikit-learn", "xgboost", "lightgbm", "joblib"]}}
     joblib.dump(calibrated, output_dir / f"model_v{MODEL_VERSION}.pkl")
     joblib.dump(encoder, output_dir / f"label_encoder_v{MODEL_VERSION}.pkl")
     joblib.dump(FEATURE_NAMES, output_dir / f"features_v{MODEL_VERSION}.pkl")
     save_json(metrics, output_dir / f"metrics_v{MODEL_VERSION}.json")
+    work.update('football_candidate', work_total, work_total, 'completed training stages')
     logger.info(f"Candidate saved to {output_dir}; test accuracy={test_metrics['accuracy']:.4f}, log_loss={test_metrics['log_loss']:.4f}")
     return metrics
 
@@ -171,10 +192,20 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--strategy", choices=["odds-aware", "stacking"], default="odds-aware")
+    parser.add_argument("--selection-max-rows", type=int,
+                        help="Cap candidate fitting rows only; final refit and holdouts remain complete (odds-aware)")
+    parser.add_argument("--logistic-max-iter", type=int, default=2000,
+                        help="Logistic solver iteration limit (odds-aware; default: 2000)")
+    parser.add_argument("--logistic-solver", choices=["lbfgs", "saga", "newton-cholesky"], default="lbfgs",
+                        help="Logistic solver (odds-aware; default: lbfgs)")
     args = parser.parse_args()
     if args.trees < 10 or args.threads < 1:
         parser.error("--trees must be >= 10 and --threads must be >= 1")
-    train_model(args.output_dir, args.trees, args.threads, args.dry_run, args.strategy)
+    if args.logistic_max_iter < 1 or (args.selection_max_rows is not None and args.selection_max_rows < 3):
+        parser.error("--logistic-max-iter must be positive and --selection-max-rows must be >= 3")
+    train_model(args.output_dir, args.trees, args.threads, args.dry_run, args.strategy,
+                selection_max_rows=args.selection_max_rows, logistic_max_iter=args.logistic_max_iter,
+                logistic_solver=args.logistic_solver)
 
 
 if __name__ == "__main__":

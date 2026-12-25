@@ -14,7 +14,7 @@ cargo sqlx database create
 cargo sqlx migrate run
 
 # 2. Initialize admin account (interactive)
-cargo run --bin init_admin
+cargo run --features maintenance-tools --bin init_admin
 
 # 3. Start the server
 cargo run --release
@@ -34,13 +34,9 @@ npm install
 npm run dev
 ```
 
-### AI Chatbot (Node.js + Genkit)
+### AI Chat (Rust)
 
-```bash
-cd chatbot
-npm install
-npm run dev
-```
+Chat is served by the Rust backend at `/api/v1/ai-picks/chat` and `/api/v1/chat`. No separate service is needed.
 
 ### Prediction / Data Pipeline (Python + FastAPI)
 
@@ -105,7 +101,6 @@ Notes:
 
 - **[Setup Guide](SETUP_GUIDE.md)** - Initial setup and configuration
 - **[Quick Start](QUICK_START.md)** - Get up and running in 5 minutes
-- **[Chatbot Setup](CHATBOT_SETUP_GUIDE.md)** - Basic AI chatbot integration
 
 ### Advanced Features
 
@@ -305,11 +300,8 @@ AI-powered Fantasy Premier League team optimization:
 
 ### AI/ML
 
-- **Node.js** - Chatbot microservice
-- **Genkit** - AI framework
-- **Google Gemini** - LLM (free tier)
-- **Redis** - Response caching
-- **text-embedding-004** - Embeddings (768 dims)
+- **Rust RAG agent** - Grounded chat over PostgreSQL evidence
+- **Google Gemini** - Optional LLM generation
 
 ### Frontend
 
@@ -367,11 +359,6 @@ cp .env.example .env
 # Set APP_ENV explicitly (recommended)
 # APP_ENV=development|staging|production
 
-# Chatbot
-cd ../chatbot
-cp .env.example .env
-# Add your GEMINI_API_KEY from https://makersuite.google.com/app/apikey
-
 # Pipeline
 cd ../pipeline
 cp .env.example .env
@@ -382,7 +369,7 @@ cp .env.example .env
 
 ```bash
 cd backend
-cargo run --bin init_admin
+cargo run --features maintenance-tools --bin init_admin
 ```
 
 Follow the interactive prompts to create your first admin user.
@@ -397,10 +384,6 @@ cargo build --release
 # Frontend
 cd ../frontend
 npm install
-
-# Chatbot
-cd ../chatbot
-npm install
 ```
 
 ### 6. Run Services
@@ -414,14 +397,7 @@ cargo run --release
 cd frontend
 npm run dev
 
-# Terminal 3: Chatbot
-cd chatbot
-npm run dev
-
-# Terminal 4: Redis
-redis-server
-
-# Terminal 5: Pipeline API (optional)
+# Terminal 3: Pipeline API (optional)
 cd pipeline
 python -m api.main
 ```
@@ -431,13 +407,6 @@ To view betting intelligence in the UI:
 - `http://localhost:5173/devigged-odds`
 - `http://localhost:5173/ev-bets`
 - `http://localhost:5173/arbitrage`
-
-### 7. Initialize RAG System
-
-```bash
-cd chatbot
-node scripts/sync-embeddings.js
-```
 
 ## 🧪 Testing
 
@@ -607,9 +576,8 @@ MIT License - see LICENSE file for details
 For issues or questions:
 
 1. Check the [RAG Implementation Guide](RAG_IMPLEMENTATION_GUIDE.md)
-2. Review [Troubleshooting](CHATBOT_SETUP_GUIDE.md#troubleshooting)
-3. Open an issue on GitHub
-4. Check metrics endpoint for performance issues
+2. Open an issue on GitHub
+3. Check metrics endpoint for performance issues
 
 ---
 

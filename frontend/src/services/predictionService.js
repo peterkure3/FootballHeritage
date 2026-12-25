@@ -1,16 +1,8 @@
 import { apiFetch, PIPELINE_API_URL } from '../utils/api';
+import { responseError, requestSignal } from '../utils/requestPolicy.mjs';
 
 const hasValue = (value) =>
   value !== "" && value !== null && value !== undefined;
-async function responseError(response) {
-  try {
-    const body = await response.json();
-    if (typeof body.detail === "string") return new Error(body.detail);
-  } catch {
-    /* Non-JSON gateway response. */
-  }
-  return new Error(`Prediction service returned ${response.status}`);
-}
 async function request(path, params = {}, options = {}) {
   const query = new URLSearchParams(
     Object.entries(params).filter(([, value]) => hasValue(value)),
@@ -20,13 +12,19 @@ async function request(path, params = {}, options = {}) {
     {
       ...options,
       cache: "no-store",
-      signal: options.signal ?? AbortSignal.timeout(20000),
+      signal: requestSignal(options.signal),
     },
   );
   if (!response.ok) throw await responseError(response);
   return response.json();
 }
 export const predictionService = {
+  getSportSchedule(sport, filters, signal) {
+    return request(`/sport-schedule/${encodeURIComponent(sport)}`, filters, { signal });
+  },
+  getSportPerformance(sport, filters, signal) {
+    return request(`/betting-intel/${encodeURIComponent(sport)}/settled-performance`, filters, { signal });
+  },
   getBettingIntel(sport, signal) {
     return request(`/betting-intel${sport ? `/${encodeURIComponent(sport)}` : ''}`, {}, { signal });
   },

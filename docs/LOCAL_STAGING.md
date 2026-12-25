@@ -1,6 +1,6 @@
 # Isolated local staging
 
-This is a local acceptance environment, not a production approval or hosted deployment. The active chatbot is the Rust RAG agent in `backend/src/rag.rs`, exposed through `/api/v1/ai-picks/chat`. Node `chatbot/` is legacy and optional. No real-money or external provider operations are enabled.
+This is a local acceptance environment, not a production approval or hosted deployment. The active chatbot is the Rust RAG agent in `backend/src/rag.rs`, exposed through `/api/v1/ai-picks/chat`. The former Node chatbot app has been removed. No real-money or external provider operations are enabled.
 
 **Do not deploy the legacy Node profile:** its initial dependency audit reported five critical vulnerabilities. Its new token/TLS checks pass, but those checks do not remediate vulnerable dependencies. It is excluded from the default stack and unnecessary for Rust RAG.
 
@@ -15,7 +15,6 @@ The review branch is `release/staging-20261023`. Its worktree is `D:\Github\Foot
 | Python API | Private internal Docker network, no published port | `127.0.0.1:15555`, internal token required |
 | Database | PostgreSQL 17, isolated volume, loopback `15439` | New PostgreSQL 16 cluster under `.staging/postgres-native` |
 | Ingestion | Explicit worker profile; no training/ingestion on startup | Not started |
-| Legacy Node and Redis | Opt-in `legacy-chatbot` profile, private network only | Not required or started |
 
 Serving uses `fh_api`, predictions use `fh_pipeline`, RAG uses `fh_readonly`, and a separate `staging_owner` credential runs migrations. These credentials belong only to newly initialized staging databases. Never substitute an existing database URL. Python currently needs broader access to Heritage data for existing queries; a dedicated read-only Heritage role remains a hosting hardening task.
 

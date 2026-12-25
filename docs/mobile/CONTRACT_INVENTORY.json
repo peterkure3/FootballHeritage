@@ -1,0 +1,806 @@
+{
+    "schema_version":  1,
+    "captured_at_utc":  "2026-12-08T10:52:00.7177124Z",
+    "repository":  "D:\\Github\\FootballHeritage",
+    "scope":  "Static gateway contract inventory; does not establish route availability or authorization at runtime",
+    "mirrored_policies_match":  true,
+    "policy_differences":  [
+
+                           ],
+    "contracts":  [
+                      {
+                          "source":  "backend/contracts/gateway_routes.json",
+                          "sha256":  "659290b3b5a0304237860924991895e635122aad1afd4430e5797f5c3887da17",
+                          "count":  52,
+                          "admin_routes":  12,
+                          "side_effect_routes":  13,
+                          "routes":  {
+                                         "value":  [
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "admin-operations/tasks",
+                                                           "admin":  true,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "admin-operations/runs",
+                                                           "admin":  true,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "admin-operations/runs/{run_id}",
+                                                           "admin":  true,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "admin-operations/runs",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "sport-schedule/{sport}",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ai-picks",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "best-value-bets",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "betting-intel",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "betting-intel/{sport}",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "betting-intel/{sport}/settled-performance",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "fpl/advice",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "fpl/fixtures",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "fpl/players",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "fpl/refresh",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "fpl/team/evaluate",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "health",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "intelligence/arbitrage",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/arbitrage/scan",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/devig",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "intelligence/devigged-odds",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/ev",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "intelligence/ev-bets",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/ev/batch",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/refresh",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "matches",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/bracket",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/games",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/odds",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/predictions",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "ncaab/refresh",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "parlay/enrich",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predict-matchup",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "prediction-dashboard/fixtures",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "prediction-dashboard/operations",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "prediction-dashboard/paper-trials",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/accuracy-data",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/backtest",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/elo-ratings",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/history-data",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "predictions/run-pipeline",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/upcoming",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "predictions/update-elo",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "predictions/update-results",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/validate-data",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/value-bets",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/versions",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/{match_id}",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "smart-assistant",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "sport-models",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "sport-models/preview",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "sport-models/teams",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "suggested-parlays",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       }
+                                                   ],
+                                         "Count":  52
+                                     }
+                      },
+                      {
+                          "source":  "pipeline/sync/gateway_routes.json",
+                          "sha256":  "659290b3b5a0304237860924991895e635122aad1afd4430e5797f5c3887da17",
+                          "count":  52,
+                          "admin_routes":  12,
+                          "side_effect_routes":  13,
+                          "routes":  {
+                                         "value":  [
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "admin-operations/tasks",
+                                                           "admin":  true,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "admin-operations/runs",
+                                                           "admin":  true,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "admin-operations/runs/{run_id}",
+                                                           "admin":  true,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "admin-operations/runs",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  1
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "sport-schedule/{sport}",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ai-picks",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "best-value-bets",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "betting-intel",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "betting-intel/{sport}",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "betting-intel/{sport}/settled-performance",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "fpl/advice",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "fpl/fixtures",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "fpl/players",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "fpl/refresh",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "fpl/team/evaluate",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "health",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "intelligence/arbitrage",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/arbitrage/scan",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/devig",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "intelligence/devigged-odds",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/ev",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "intelligence/ev-bets",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/ev/batch",
+                                                           "admin":  false,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "intelligence/refresh",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "matches",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/bracket",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/games",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/odds",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "ncaab/predictions",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "ncaab/refresh",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "parlay/enrich",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predict-matchup",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "prediction-dashboard/fixtures",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "prediction-dashboard/operations",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "prediction-dashboard/paper-trials",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/accuracy-data",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/backtest",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/elo-ratings",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/history-data",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "predictions/run-pipeline",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/upcoming",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "predictions/update-elo",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "predictions/update-results",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/validate-data",
+                                                           "admin":  true,
+                                                           "side_effect":  true,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/value-bets",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/versions",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "predictions/{match_id}",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "smart-assistant",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "sport-models",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "POST",
+                                                           "path":  "sport-models/preview",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "sport-models/teams",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  300
+                                                       },
+                                                       {
+                                                           "method":  "GET",
+                                                           "path":  "suggested-parlays",
+                                                           "admin":  false,
+                                                           "side_effect":  false,
+                                                           "ttl_seconds":  30
+                                                       }
+                                                   ],
+                                         "Count":  52
+                                     }
+                      }
+                  ],
+    "source_fingerprints":  [
+                                {
+                                    "path":  "backend/src/main.rs",
+                                    "sha256":  "b04b3dcfb4a78746f976b68aea034aeb39cf1884f1f21b09ef3d61c0e2e84e14"
+                                },
+                                {
+                                    "path":  "backend/src/auth.rs",
+                                    "sha256":  "9ac91c82e756d44661f3ff19d2bde3bd5a351bd7f9b7b32f7b1dc2ad79144de7"
+                                },
+                                {
+                                    "path":  "backend/src/sessions.rs",
+                                    "sha256":  "85741c5834cad633cdc69a182946859744718752446571357e94e7d95783f8b6"
+                                },
+                                {
+                                    "path":  "backend/src/features.rs",
+                                    "sha256":  "91d8653886191512b6d3f8e68f75c519a17dc30f852b3bae48df67b570ffbcf9"
+                                },
+                                {
+                                    "path":  "backend/src/pipeline_gateway.rs",
+                                    "sha256":  "515d6a28870e9b84fbb660c46e8babc718f70f0666eaafaa08f9da4a623e050c"
+                                },
+                                {
+                                    "path":  "backend/src/durable_gateway.rs",
+                                    "sha256":  "23ee4e9aa0cc064b226314c0987d847a3c72ad27e90f5ac21241d339bf673998"
+                                },
+                                {
+                                    "path":  "backend/src/handlers/chat.rs",
+                                    "sha256":  "7b056255adb9644c96daa8d246de8f75d8d0c3d4907c1734846747949ccae15f"
+                                },
+                                {
+                                    "path":  "backend/Cargo.toml",
+                                    "sha256":  "09ec7309b42b080f419d3a1b1ee5aa1d3005bc551b97a35e31e6c402a05711da"
+                                },
+                                {
+                                    "path":  "frontend/package.json",
+                                    "sha256":  "8ea1a2c1295598f98607012a1a7bf9099a77382cfc8f02278d3b7d55cb6a9a6f"
+                                },
+                                {
+                                    "path":  "docs/database-ownership.md",
+                                    "sha256":  "71ab84e7d50baad4ca0de7c4cdbd325d2b9027d68c21817888cf5074c9f22303"
+                                }
+                            ]
+}

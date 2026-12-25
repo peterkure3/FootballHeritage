@@ -1,15 +1,21 @@
 // API utility for secure communication with the Rust betting backend
-import { apiBase } from './apiUrl';
-export const API_BASE_URL = apiBase(import.meta.env.VITE_API_URL || "http://localhost:8888");
+import { apiBase, productionApiBase } from './apiUrl';
+import { publishedFetch } from './publishedFetch.mjs';
+import { readWithSharedCache } from './publicReads.mjs';
+import { responseError } from './requestPolicy.mjs';
+export const API_BASE_URL = import.meta.env.PROD
+  ? productionApiBase(import.meta.env.VITE_API_URL)
+  : apiBase(import.meta.env.VITE_API_URL || "http://localhost:8888");
 export const PIPELINE_API_URL = `${API_BASE_URL}/pipeline`;
 
 const STORAGE_KEY = "token";
+const send = (url, options) => publishedFetch(fetch, url, options);
 
 export function apiFetch(url, options = {}) {
   const headers = new Headers(options.headers);
   const token = tokenManager.getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  return fetch(url, { ...options, headers, credentials: 'omit' });
+  return readWithSharedCache(send, url, { ...options, headers, credentials: 'omit' }, token);
 }
 
 // Token management
@@ -48,7 +54,7 @@ export const makeRequest = async (endpoint, options = {}) => {
   };
 
   try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, config);
+    const response = await readWithSharedCache(send, `${API_BASE_URL}${endpoint}`, config, token);
 
     // Handle 401 Unauthorized
     if (response.status === 401 && endpoint !== "/auth/login" && endpoint !== "/auth/register") {
@@ -56,6 +62,8 @@ export const makeRequest = async (endpoint, options = {}) => {
       window.location.href = `/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`;
       throw new Error("Unauthorized - please login again");
     }
+
+    if (!response.ok) throw await responseError(response);
 
     // Parse response
     const contentType = response.headers.get("content-type");
@@ -65,15 +73,6 @@ export const makeRequest = async (endpoint, options = {}) => {
       data = await response.json();
     } else {
       data = await response.text();
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        data.message ||
-          data.error?.message ||
-          (typeof data.error === 'string' ? data.error : null) ||
-          `HTTP ${response.status}: ${response.statusText}`,
-      );
     }
 
     return data;

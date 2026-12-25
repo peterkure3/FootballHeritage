@@ -59,7 +59,7 @@ pub enum AppError {
     Encryption(String),
 
     #[error("JWT error: {0}")]
-    JWT(#[from] jsonwebtoken::errors::Error),
+    Jwt(#[from] jsonwebtoken::errors::Error),
 
     #[error("IO error: {0}")]
     IO(#[from] std::io::Error),
@@ -102,6 +102,9 @@ pub enum AppError {
 
     #[error("Internal server error")]
     InternalServerError,
+
+    #[error("Service is temporarily unavailable")]
+    Unavailable,
 }
 
 impl AppError {
@@ -129,6 +132,7 @@ impl AppError {
 
     pub fn client_safe_message(&self) -> String {
         match self {
+            AppError::Unavailable => "Service is temporarily unavailable. Retry shortly.".into(),
             AppError::Database(_) => "Database operation failed".to_string(),
             AppError::Validation(msg) => format!("Validation failed: {}", msg),
             AppError::Authentication(_) => "Authentication failed".to_string(),
@@ -150,7 +154,7 @@ impl AppError {
                 "This event is no longer available for betting".to_string()
             }
             AppError::Encryption(_) => "Encryption error occurred".to_string(),
-            AppError::JWT(_) => "Authentication token error".to_string(),
+            AppError::Jwt(_) => "Authentication token error".to_string(),
             AppError::IO(_) => "File operation failed".to_string(),
             AppError::Configuration(_) => "Server configuration error".to_string(),
             AppError::AgeVerificationFailed => "You must be 21 or older to register".to_string(),
@@ -184,11 +188,19 @@ impl ResponseError for AppError {
             }
         });
 
-        HttpResponse::build(status_code).json(error_response)
+        let mut response = HttpResponse::build(status_code);
+        response.insert_header(("Cache-Control", "no-store"));
+        if status_code == StatusCode::TOO_MANY_REQUESTS
+            || status_code == StatusCode::SERVICE_UNAVAILABLE
+        {
+            response.insert_header(("Retry-After", "5"));
+        }
+        response.json(error_response)
     }
 
     fn status_code(&self) -> StatusCode {
         match self {
+            AppError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Validation(_) => StatusCode::BAD_REQUEST,
             AppError::Authentication(_) => StatusCode::UNAUTHORIZED,
@@ -206,7 +218,7 @@ impl ResponseError for AppError {
             AppError::OddsChanged => StatusCode::CONFLICT,
             AppError::EventNotAvailable => StatusCode::GONE,
             AppError::Encryption(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            AppError::JWT(_) => StatusCode::UNAUTHORIZED,
+            AppError::Jwt(_) => StatusCode::UNAUTHORIZED,
             AppError::IO(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Configuration(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::AgeVerificationFailed => StatusCode::BAD_REQUEST,
@@ -228,6 +240,7 @@ impl ResponseError for AppError {
 impl AppError {
     fn error_type(&self) -> &'static str {
         match self {
+            AppError::Unavailable => "SERVICE_UNAVAILABLE",
             AppError::Database(_) => "DATABASE_ERROR",
             AppError::Validation(_) => "VALIDATION_ERROR",
             AppError::Authentication(_) => "AUTHENTICATION_ERROR",
@@ -245,7 +258,7 @@ impl AppError {
             AppError::OddsChanged => "ODDS_CHANGED",
             AppError::EventNotAvailable => "EVENT_NOT_AVAILABLE",
             AppError::Encryption(_) => "ENCRYPTION_ERROR",
-            AppError::JWT(_) => "JWT_ERROR",
+            AppError::Jwt(_) => "JWT_ERROR",
             AppError::IO(_) => "IO_ERROR",
             AppError::Configuration(_) => "CONFIGURATION_ERROR",
             AppError::AgeVerificationFailed => "AGE_VERIFICATION_FAILED",
@@ -295,12 +308,6 @@ pub enum ApiError {
 
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
-
-    #[error("Internal server error: {0}")]
-    InternalServerError(String),
-
-    #[error("Service unavailable: {0}")]
-    ServiceUnavailable(String),
 }
 
 impl ResponseError for ApiError {
@@ -310,8 +317,6 @@ impl ResponseError for ApiError {
             "error": match self {
                 ApiError::BadRequest(_) => "BAD_REQUEST",
                 ApiError::Unauthorized(_) => "UNAUTHORIZED",
-                ApiError::InternalServerError(_) => "INTERNAL_SERVER_ERROR",
-                ApiError::ServiceUnavailable(_) => "SERVICE_UNAVAILABLE",
             },
             "message": self.to_string(),
         });
@@ -323,8 +328,6 @@ impl ResponseError for ApiError {
         match self {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            ApiError::InternalServerError(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            ApiError::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }

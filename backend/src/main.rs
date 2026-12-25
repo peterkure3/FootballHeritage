@@ -1,7 +1,6 @@
 use actix_cors::Cors;
 use actix_web::{web, App, HttpServer};
 use rustls::pki_types::CertificateDer;
-use sqlx::postgres::PgPoolOptions;
 use std::rc::Rc;
 use tracing::{debug, error, info, warn};
 use tracing_subscriber::Layer;
@@ -11,21 +10,37 @@ mod auth;
 mod betting_simple;
 mod config;
 mod crypto;
+mod database;
+mod durable_gateway;
 mod errors;
 mod features;
 mod handlers;
 mod middleware;
 mod models;
 mod monitoring;
+mod password_work;
+mod pick_selection;
 mod pipeline_gateway;
+mod public_cache;
+mod published;
+mod published_picks;
 mod rag;
 mod rates;
+#[cfg(test)]
+mod session_tests;
+mod sessions;
+mod shared_limits;
 mod utils;
 
 use config::AppConfig;
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
+    run_server().await
+}
+
+pub(crate) async fn run_server() -> std::io::Result<()> {
+    let initialized_at = std::time::Instant::now();
     // Initialize tracing
     tracing_subscriber::registry()
         .with(
@@ -43,10 +58,15 @@ async fn main() -> std::io::Result<()> {
     dotenvy::dotenv().ok();
     let config = AppConfig::from_env().map_err(|e| {
         error!("Failed to load configuration: {}", e);
-        std::io::Error::new(std::io::ErrorKind::Other, e)
+        std::io::Error::other(e)
     })?;
 
     info!("Starting Football Heritage Betting API Server");
+    if let Ok(value) = std::env::var("DISTRIBUTED_RATE_LIMITS") {
+        value
+            .parse::<bool>()
+            .map_err(|_| std::io::Error::other("Invalid DISTRIBUTED_RATE_LIMITS"))?;
+    }
     info!(
         "Environment: {}",
         if config.is_development() {
@@ -57,25 +77,22 @@ async fn main() -> std::io::Result<()> {
     );
 
     // Initialize database connection pool
-    let db_pool = PgPoolOptions::new()
-        .max_connections(
-            std::env::var("DB_MAX_CONNECTIONS")
-                .unwrap_or_else(|_| "10".into())
-                .parse()
-                .map_err(|_| std::io::Error::other("Invalid DB_MAX_CONNECTIONS"))?,
-        )
-        .min_connections(1)
-        .acquire_timeout(std::time::Duration::from_secs(30))
-        .idle_timeout(std::time::Duration::from_secs(600))
-        .max_lifetime(std::time::Duration::from_secs(1800))
+    let pool_settings = database::PoolSettings::from_env(config.is_development())?;
+    let db_pool = pool_settings
+        .options()
         .connect(&config.database_url)
         .await
         .map_err(|e| {
             error!("Failed to connect to database: {}", e);
-            std::io::Error::new(std::io::ErrorKind::Other, "Database connection failed")
+            std::io::Error::other("Database connection failed")
         })?;
 
-    info!("Database connection pool initialized successfully");
+    info!(
+        max_connections = pool_settings.max,
+        min_connections = pool_settings.min,
+        acquire_timeout_seconds = pool_settings.acquire_seconds,
+        "Database pool initialized"
+    );
 
     // Persistent hosts can run the dedicated migration binary with a separate
     // credential, then serve requests with a non-owner account.
@@ -89,11 +106,15 @@ async fn main() -> std::io::Result<()> {
             .await
             .map_err(|e| {
                 error!("Failed to run database migrations: {}", e);
-                std::io::Error::new(std::io::ErrorKind::Other, "Migration failed")
+                std::io::Error::other("Migration failed")
             })?;
     }
 
     info!("Database startup checks completed successfully");
+    info!(
+        vercel_ingress = utils::behind_vercel(),
+        "Client address source selected"
+    );
 
     // Initialize rate limiters
     let rate_limiters = web::Data::new(rates::RateLimiters::new(&config));
@@ -103,49 +124,44 @@ async fn main() -> std::io::Result<()> {
 
     // Initialize auth service (Clone-able, shared across all handlers and middleware)
     let config_arc = std::sync::Arc::new(config.clone());
-    let auth_service = auth::AuthService::new(config_arc);
+    let auth_service = auth::AuthService::new(config_arc).with_database(db_pool.clone());
     let ai_picks_service = handlers::ai_picks::AiPicksService::from_env().map_err(|e| {
         error!("Failed to initialize AI Picks service: {}", e);
-        std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "AI Picks client initialization failed",
-        )
+        std::io::Error::other("AI Picks client initialization failed")
     })?;
-    let rag_agent = web::Data::new(rag::RagAgent::from_env().map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "RAG agent configuration is invalid",
-        )
-    })?);
+    let rag_agent = web::Data::new(
+        rag::RagAgent::from_env()
+            .map_err(|_| std::io::Error::other("RAG agent configuration is invalid"))?,
+    );
 
     // Initialize TLS configuration if HTTPS is enabled
     let tls_config = if config.https_enabled {
         Some({
             let cert_file = std::fs::File::open(&config.tls_cert_path).map_err(|e| {
                 error!("Failed to read TLS certificate: {}", e);
-                std::io::Error::new(std::io::ErrorKind::Other, "TLS certificate error")
+                std::io::Error::other("TLS certificate error")
             })?;
             let mut cert_reader = std::io::BufReader::new(cert_file);
             let certs: Vec<CertificateDer> = rustls_pemfile::certs(&mut cert_reader)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| {
                     error!("Failed to parse certificates: {}", e);
-                    std::io::Error::new(std::io::ErrorKind::Other, "Certificate parse error")
+                    std::io::Error::other("Certificate parse error")
                 })?;
 
             let key_file = std::fs::File::open(&config.tls_key_path).map_err(|e| {
                 error!("Failed to read TLS private key: {}", e);
-                std::io::Error::new(std::io::ErrorKind::Other, "TLS key error")
+                std::io::Error::other("TLS key error")
             })?;
             let mut key_reader = std::io::BufReader::new(key_file);
             let key = rustls_pemfile::private_key(&mut key_reader)
                 .map_err(|e| {
                     error!("Failed to parse private key: {}", e);
-                    std::io::Error::new(std::io::ErrorKind::Other, "Private key parse error")
+                    std::io::Error::other("Private key parse error")
                 })?
                 .ok_or_else(|| {
                     error!("No private key found in TLS key file");
-                    std::io::Error::new(std::io::ErrorKind::Other, "No TLS private key")
+                    std::io::Error::other("No TLS private key")
                 })?;
 
             rustls::ServerConfig::builder()
@@ -153,13 +169,21 @@ async fn main() -> std::io::Result<()> {
                 .with_single_cert(certs, key)
                 .map_err(|e| {
                     error!("Failed to create TLS configuration: {}", e);
-                    std::io::Error::new(std::io::ErrorKind::Other, "TLS configuration error")
+                    std::io::Error::other("TLS configuration error")
                 })?
         })
     } else {
         None
     };
 
+    let workers = match std::env::var("HTTP_WORKERS") {
+        Ok(value) => value
+            .parse::<usize>()
+            .ok()
+            .filter(|count| *count > 0)
+            .ok_or_else(|| std::io::Error::other("HTTP_WORKERS must be positive"))?,
+        Err(_) => num_cpus::get() * 2,
+    };
     let bind_addr = format!("{}:{}", config.host, config.port);
 
     info!("Starting server on {}", bind_addr);
@@ -174,6 +198,10 @@ async fn main() -> std::io::Result<()> {
     // Create HTTP server
     let allowed_origins = config.allowed_origins.clone();
     let auth_service_for_app = auth_service.clone();
+    info!(
+        initialization_ms = initialized_at.elapsed().as_millis() as u64,
+        workers, "Application initialized"
+    );
     let server = HttpServer::new(move || {
         // Configure CORS
         let allowed_origins_clone = allowed_origins.clone();
@@ -188,10 +216,17 @@ async fn main() -> std::io::Result<()> {
                 actix_web::http::header::AUTHORIZATION,
                 actix_web::http::header::CONTENT_TYPE,
                 actix_web::http::header::ACCEPT,
+                actix_web::http::header::HeaderName::from_static("idempotency-key"),
             ])
             .expose_headers(vec![
                 actix_web::http::header::AUTHORIZATION,
                 actix_web::http::header::CONTENT_TYPE,
+                actix_web::http::header::HeaderName::from_static("x-gateway-pending"),
+                actix_web::http::header::HeaderName::from_static("x-data-source"),
+                actix_web::http::header::HeaderName::from_static("x-generated-at"),
+                actix_web::http::header::HeaderName::from_static("x-fresh-until"),
+                actix_web::http::header::HeaderName::from_static("x-request-id"),
+                actix_web::http::header::RETRY_AFTER,
             ])
             .supports_credentials()
             .max_age(3600);
@@ -204,9 +239,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(rag_agent.clone())
             .app_data(rate_limiters.clone())
             .app_data(monitoring_service.clone())
-            .wrap(middleware::monitoring::Metrics::new(
-                monitoring_service.clone(),
-            ))
             .wrap(features::FeatureGate)
             .wrap(middleware::rate_limit::RateLimitMiddleware::new())
             .wrap(cors)
@@ -214,8 +246,15 @@ async fn main() -> std::io::Result<()> {
             .wrap(actix_web::middleware::Compress::default())
             .wrap(actix_web::middleware::NormalizePath::trim())
             .wrap(crate::middleware::security_headers::SecurityHeaders)
+            .wrap(middleware::monitoring::Metrics::new(
+                monitoring_service.clone(),
+            ))
             .service(
                 web::scope("/api/v1")
+                    .route(
+                        "/predictions/{match_id}",
+                        web::get().to(published::prediction),
+                    )
                     .route("/me/features", web::get().to(features::effective))
                     .route(
                         "/pipeline/{tail:.*}",
@@ -420,14 +459,10 @@ async fn main() -> std::io::Result<()> {
     if let Some(tls) = tls_config {
         server
             .bind_rustls_0_23(bind_addr, tls)?
-            .workers(num_cpus::get() * 2)
+            .workers(workers)
             .run()
             .await
     } else {
-        server
-            .bind(bind_addr)?
-            .workers(num_cpus::get() * 2)
-            .run()
-            .await
+        server.bind(bind_addr)?.workers(workers).run().await
     }
 }

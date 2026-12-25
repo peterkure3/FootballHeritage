@@ -3,27 +3,19 @@ Transform NBA odds and scores data from The Odds API into a format suitable for 
 """
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Any, Optional
-import pandas as pd
-import numpy as np
 
-from config import (
-    NBA_DATA_DIR,
-    PROCESSED_DATA_DIR,
-    LOG_LEVEL
-)
-from etl.utils import (
-    setup_logger,
-    load_json,
-    ensure_dir,
-    get_timestamp_str
-)
+import pandas as pd
+from config import LOG_LEVEL, NBA_DATA_DIR, PROCESSED_DATA_DIR
+
+from etl.identities import latest_fixtures
+from etl.utils import ensure_dir, load_json, setup_logger
 
 logger = setup_logger(__name__, LOG_LEVEL)
 
-def normalize_nba_odds(odds_files: List[Path]) -> pd.DataFrame:
+def normalize_nba_odds(odds_files: list[Path]) -> pd.DataFrame:
     """
     Normalize NBA odds data from The Odds API.
     
@@ -71,6 +63,8 @@ def normalize_nba_odds(odds_files: List[Path]) -> pd.DataFrame:
                             all_odds.append(odds_data)
             
         except Exception as e:
+            if os.getenv('FH_INCREMENTAL_TRANSFORM', '').lower() == 'true':
+                raise
             logger.error(f"Error processing {file_path}: {e}")
             continue
     
@@ -87,7 +81,7 @@ def normalize_nba_odds(odds_files: List[Path]) -> pd.DataFrame:
     
     return df
 
-def normalize_nba_scores(scores_files: List[Path]) -> pd.DataFrame:
+def normalize_nba_scores(scores_files: list[Path]) -> pd.DataFrame:
     """
     Normalize NBA scores data from The Odds API.
     
@@ -99,7 +93,7 @@ def normalize_nba_scores(scores_files: List[Path]) -> pd.DataFrame:
     """
     all_scores = []
     
-    for file_path in scores_files:
+    for file_path in sorted(scores_files):
         try:
             data = load_json(file_path)
             
@@ -119,6 +113,8 @@ def normalize_nba_scores(scores_files: List[Path]) -> pd.DataFrame:
                 all_scores.append(score_data)
                 
         except Exception as e:
+            if os.getenv('FH_INCREMENTAL_TRANSFORM', '').lower() == 'true':
+                raise
             logger.error(f"Error processing {file_path}: {e}")
             continue
     
@@ -133,7 +129,7 @@ def normalize_nba_scores(scores_files: List[Path]) -> pd.DataFrame:
     if 'last_update' in df.columns:
         df['last_update'] = pd.to_datetime(df['last_update'])
     
-    return df
+    return latest_fixtures(df, "game_id")
 
 def transform_nba_data():
     """Main function to transform NBA data."""

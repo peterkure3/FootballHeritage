@@ -681,6 +681,9 @@ def predict_upcoming_matches() -> None:
         logger.warning("No upcoming matches found")
         return
 
+    from cli_progress import ProgressReporter
+    progress = ProgressReporter.from_environment()
+    progress.update('predictions', 0, len(matches), 'generated forecasts')
     rows = []
     for m in matches.itertuples():
         odds = None
@@ -709,6 +712,7 @@ def predict_upcoming_matches() -> None:
                 "away_prob": float(prob.get("away_win", 0.0)),
                 "created_at": datetime.now(timezone.utc).replace(tzinfo=None),
             })
+            progress.update('predictions', len(rows), len(matches), 'generated forecasts')
         except Exception as e:
             logger.error(f"Prediction failed for {m.home_team} vs {m.away_team}: {e}")
 

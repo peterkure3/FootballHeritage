@@ -126,6 +126,7 @@ TRACKED_COMPETITIONS = [
     "CL",    # Champions League (2001)
     # "WC",    # World Cup (2000)
     "EC",    # European Championship (2018)
+    "PD", "BL1", "SA", "FL1", "PPL", "DED", "ELC", "BSA",
 ]
 
 # Alternative: Use competition IDs directly
@@ -139,6 +140,7 @@ TRACKED_COMPETITION_IDS = [
 # The Odds API sports and markets
 # Available sports: soccer_epl, soccer_spain_la_liga, soccer_germany_bundesliga, etc.
 ODDS_API_SPORTS = [
+    "soccer_uefa_nations_league", # UEFA Nations League
     "soccer_epl",              # English Premier League
     "soccer_spain_la_liga",    # La Liga
     "soccer_germany_bundesliga", # Bundesliga

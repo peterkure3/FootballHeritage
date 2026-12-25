@@ -153,6 +153,12 @@ impl AppConfig {
                 .map_err(|_| anyhow::anyhow!("Invalid HEALTH_CHECK_INTERVAL_SECONDS"))?,
         };
 
+        if config.login_rate_limit_per_minute == 0
+            || config.register_rate_limit_per_hour == 0
+            || config.bet_rate_limit_per_minute == 0
+        {
+            return Err(anyhow::anyhow!("Operation rate limits must be positive"));
+        }
         if !config.validate_jwt_secret() {
             return Err(anyhow::anyhow!("JWT_SECRET must be at least 32 characters"));
         }
@@ -180,7 +186,9 @@ impl AppConfig {
             {
                 return Err(anyhow::anyhow!("Production ALLOWED_ORIGINS must contain exact HTTPS origins without trailing slashes"));
             }
-            if env::var("PIPELINE_INTERNAL_TOKEN").map_or(true, |s| s.len() < 32) {
+            if env::var_os("PUBLICATION_STREAM_ID").is_none()
+                && env::var("PIPELINE_INTERNAL_TOKEN").map_or(true, |s| s.len() < 32)
+            {
                 return Err(anyhow::anyhow!(
                     "Production PIPELINE_INTERNAL_TOKEN must contain at least 32 bytes"
                 ));
