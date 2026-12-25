@@ -358,9 +358,38 @@ async fn resolve(
             "COMPUTATION_FAILED"
         }));
     }
+    if job.state == "queued" {
+        wake_worker().await;
+    }
     Ok(HttpResponse::Accepted().insert_header(("Retry-After","2")).insert_header(("Cache-Control","no-store"))
         .insert_header(("X-Gateway-Pending","1"))
         .json(json!({"status":"pending","job_id":job.id,"state":job.state,"message":"The requested output is awaiting publication."})))
+}
+
+/// Tell a sleeping worker that work is queued. The queue stays authoritative, so
+/// a failed or unconfigured wake-up only delays the job until the next poll.
+async fn wake_worker() {
+    static TARGET: OnceLock<Option<(reqwest::Client, String, String)>> = OnceLock::new();
+    let target = TARGET.get_or_init(|| {
+        let url = std::env::var("GATEWAY_WAKE_URL").ok()?;
+        let token = std::env::var("GATEWAY_WAKE_TOKEN").ok()?;
+        if !url.starts_with("https://") || token.len() < 32 {
+            tracing::warn!("Gateway wake-up settings are invalid; relying on polling");
+            return None;
+        }
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(1500))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .ok()?;
+        Some((client, url, token))
+    });
+    if let Some((client, url, token)) = target {
+        let accepted = client.post(url).bearer_auth(token).send().await;
+        if !accepted.is_ok_and(|response| response.status().is_success()) {
+            tracing::warn!("Gateway worker did not accept a wake-up");
+        }
+    }
 }
 
 fn queue_is_full(active: i64, existing: Option<&str>) -> bool {

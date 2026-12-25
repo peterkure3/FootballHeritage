@@ -20,6 +20,14 @@ RUN python -m venv /opt/scraping \
 # Playwright's. Scrapling's installer only installs the Playwright revision.
 RUN /opt/scraping/bin/python -m patchright install chromium \
     && chmod -R a+rX /opt/browsers
+# scripts.cloud_supervisor runs the producer database in the same container.
+RUN apt-get update && apt-get install -y --no-install-recommends curl tini \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && mkdir -p /etc/postgresql-common && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
+    && apt-get update && apt-get install -y --no-install-recommends postgresql-17 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --chown=10001:10001 pipeline/ ./
 COPY _config/bookmakers.json /app/_config/bookmakers.json
 RUN mkdir -p logs data models/model_store \
@@ -28,4 +36,5 @@ USER 10001
 ENV APP_ENV=production PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 \
     FH_SCRAPING_PYTHON=/opt/scraping/bin/python \
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+ENTRYPOINT ["tini", "--"]
 CMD ["python", "-m", "scripts.cloud_worker"]
