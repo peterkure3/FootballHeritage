@@ -22,7 +22,8 @@ WRITES = {
 
 def routes():
     result = []
-    for path in sorted((ROOT / "pipeline/api/routers").glob("*.py")):
+    api = ROOT / "pipeline/api"
+    for path in [*sorted((api / "routers").glob("*.py")), api / "admin_tasks.py"]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         prefix = ""
         for node in tree.body:
@@ -54,16 +55,27 @@ def routes():
                 ):
                     continue
                 route = (prefix + ast.literal_eval(decorator.args[0])).strip("/")
-                admin = route in ADMIN_GET or (
-                    method != "GET" and route not in READ_POST and route not in WRITES
+                operations = route.startswith("admin-operations/")
+                admin = (
+                    operations
+                    or route in ADMIN_GET
+                    or (
+                        method != "GET"
+                        and route not in READ_POST
+                        and route not in WRITES
+                    )
                 )
                 result.append(
                     {
                         "method": method,
                         "path": route,
                         "admin": admin,
-                        "side_effect": admin or route in WRITES,
-                        "ttl_seconds": 30
+                        "side_effect": method != "GET"
+                        if operations
+                        else admin or route in WRITES,
+                        "ttl_seconds": 1
+                        if operations
+                        else 30
                         if route in {"best-value-bets", "suggested-parlays", "ai-picks"}
                         else 300,
                     }
