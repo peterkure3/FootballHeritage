@@ -36,13 +36,17 @@ PREWARM = [
     ("predictions/versions", []),
     ("sport-models", []),
     ("betting-intel", []),
-    (
-        "betting-intel/nba/settled-performance",
-        [["days", "30"], ["page", "1"], ["page_size", "10"]],
-    ),
-    (
-        "betting-intel/ncaab/settled-performance",
-        [["days", "30"], ["page", "1"], ["page_size", "10"]],
+    *(
+        (
+            f"betting-intel/{sport}/settled-performance",
+            [
+                ["days", "30"],
+                ["page", "1"],
+                ["page_size", "10"],
+                ["result_filter", "all"],
+            ],
+        )
+        for sport in ("nba", "ncaab")
     ),
     ("fpl/advice", []),
     ("ncaab/games", [["limit", "50"]]),
@@ -133,7 +137,19 @@ def prewarm(remote, stream):
         )
         if not cursor.fetchone():
             return
+        # Match API admission so expired views cannot bypass the backlog bound.
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+            (f"gateway-queue:{stream}",),
+        )
+        cursor.execute(
+            "SELECT count(*) FROM published.gateway_jobs WHERE stream_id=%s AND state IN ('queued','running')",
+            (stream,),
+        )
+        active = cursor.fetchone()[0]
         for path, query in PREWARM:
+            if active >= 128:
+                break
             rule = contract("GET", path)
             envelope = {
                 "schema_version": 1,
@@ -155,11 +171,12 @@ def prewarm(remote, stream):
             cursor.execute(
                 """INSERT INTO published.gateway_jobs(stream_id,request_key,id,request,side_effect)
                 VALUES(%s,%s,%s,%s,FALSE) ON CONFLICT(stream_id,request_key) DO UPDATE
-                SET state='queued',attempts=0,response=NULL,response_status=NULL,generated_at=NULL,fresh_until=NULL,created_at=NOW()
+                SET state='queued',attempts=0,created_at=NOW()
                 WHERE (gateway_jobs.state='completed' AND gateway_jobs.fresh_until<NOW())
                     OR (gateway_jobs.state='failed' AND gateway_jobs.created_at<NOW()-INTERVAL '5 minutes')""",
                 (stream, key, str(uuid.uuid4()), Json(envelope)),
             )
+            active += cursor.rowcount
 
 
 def claim(remote, stream):
@@ -246,6 +263,8 @@ def run_one(remote, stream, executor=execute, *, raise_errors=False):
         if bool(envelope.get("admin")) != bool(rule["admin"] or refresh):
             raise ValueError("Authorization classification mismatch")
         if envelope.get("admin"):
+            # Identity is always taken from the durable job owner, never request data.
+            envelope = {**envelope, "admin_id": str(job["owner_id"])}
             with remote, remote.cursor() as cursor:
                 cursor.execute(
                     "SELECT 1 FROM users WHERE id=%s AND is_active AND role IN ('admin','superadmin') AND (locked_until IS NULL OR locked_until<NOW())",
@@ -309,10 +328,17 @@ def main():
     from dotenv import load_dotenv
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env", type=Path, required=True)
+    parser.add_argument(
+        "--env",
+        type=Path,
+        help="Optional private env file; containers use injected variables",
+    )
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    load_dotenv(args.env, override=False)
+    if args.env is not None:
+        if not args.env.is_file():
+            parser.error("The private gateway environment file does not exist")
+        load_dotenv(args.env, override=False)
     stream = str(uuid.UUID(os.environ["SYNC_GATEWAY_STREAM_ID"]))
     stop = threading.Event()
     for name in ("SIGINT", "SIGTERM"):

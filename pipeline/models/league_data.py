@@ -51,6 +51,10 @@ def openfootball_portugal(payload: dict) -> pd.DataFrame:
 
 def load_histories(root: Path = RAW_DATA_DIR, aliases: dict | None = None) -> dict[str, pd.DataFrame]:
     frames = historical_frames(HISTORICAL_CSV_DIR)
+    from models.nations_league_data import load_history
+    nations = load_history(root/'nations_league')
+    if not nations.empty:
+        frames.append(nations)
     reviewed = root/'ucl_history_20261020/repaired_dataset.parquet'
     if reviewed.exists():
         frames.append(pd.read_parquet(reviewed))

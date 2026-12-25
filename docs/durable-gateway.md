@@ -46,6 +46,14 @@ published mode; its health endpoint no longer calls Node.
 
 ## Worker lifecycle
 
+Workers can now run on an always-on Linux host using
+[`deploy/cloud/compose.yml`](../deploy/cloud/compose.yml). See the
+[cloud cutover runbook](../deploy/cloud/README.md) for moving the producer databases,
+models and data while retaining stream identity. Both supervisors accept injected
+environment variables without `--env`; existing private-file launchers still work.
+This setup also schedules collection and prediction refreshes, so hosted features
+can continue computing new results with the Windows computer off after deployment.
+
 Apply `backend/migrations/20261027000001_durable_gateway.sql` with migration
 credentials on the approved target. Old applied migration files are unchanged.
 `backend/build.rs` makes Cargo notice newly added migration files. The API only

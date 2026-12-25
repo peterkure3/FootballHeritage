@@ -8,10 +8,70 @@ use validator::ValidationError;
 
 /// Extract IP address from HTTP request
 pub fn extract_ip_address(req: &HttpRequest) -> String {
-    req.connection_info()
-        .realip_remote_addr()
-        .unwrap_or("unknown")
-        .to_string()
+    let trusted: Vec<std::net::IpAddr> = std::env::var("TRUSTED_PROXY_IPS")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|value| value.trim().parse().ok())
+        .collect();
+    client_ip(req, &trusted)
+}
+
+fn client_ip(req: &HttpRequest, trusted: &[std::net::IpAddr]) -> String {
+    let Some(peer) = req.peer_addr().map(|address| address.ip()) else {
+        return "unknown".into();
+    };
+    if trusted.contains(&peer) {
+        if let Some(header) = req
+            .headers()
+            .get("X-Forwarded-For")
+            .and_then(|value| value.to_str().ok())
+        {
+            if header.len() <= 512 {
+                let chain: Result<Vec<std::net::IpAddr>, _> = header
+                    .split(',')
+                    .map(|value| value.trim().parse())
+                    .collect();
+                if let Ok(chain) = chain {
+                    // Walk inward from ingress; do not trust a supplied leftmost prefix.
+                    if let Some(address) = chain
+                        .iter()
+                        .rev()
+                        .find(|address| !trusted.contains(address))
+                    {
+                        return address.to_string();
+                    }
+                }
+            }
+        }
+    }
+    peer.to_string()
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::*;
+    use actix_web::test::TestRequest;
+
+    #[test]
+    fn forwarded_headers_require_an_explicit_trusted_peer() {
+        let request = TestRequest::default()
+            .peer_addr("127.0.0.1:1234".parse().unwrap())
+            .insert_header(("X-Forwarded-For", "192.0.2.1, 198.51.100.2"))
+            .to_http_request();
+        assert_eq!(client_ip(&request, &[]), "127.0.0.1");
+        assert_eq!(
+            client_ip(&request, &["127.0.0.1".parse().unwrap()]),
+            "198.51.100.2"
+        );
+        let malformed = TestRequest::default()
+            .peer_addr("127.0.0.1:1234".parse().unwrap())
+            .insert_header(("X-Forwarded-For", "invalid"))
+            .to_http_request();
+        assert_eq!(
+            client_ip(&malformed, &["127.0.0.1".parse().unwrap()]),
+            "127.0.0.1"
+        );
+    }
 }
 
 /// Extract User-Agent from HTTP request

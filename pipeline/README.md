@@ -4,6 +4,10 @@ For the current local collection, prediction, reporting and scheduling commands,
 start with [Running without an AI agent](docs/UNATTENDED_PIPELINE.md).
 Use `run_pipeline.bat doctor` to check the environment and
 `run_pipeline.bat daily --public-only` for the official/public-feed workflow.
+Daily execution includes a [13-task CLI progress monitor](docs/CLI_PROGRESS.md);
+use `--progress plain` for ordinary lines or `--progress off` for legacy output.
+Weekly retraining uses the same monitor for global and league candidate training,
+with measured fitting-stage and completed-bundle counts.
 
 Production-ready pipeline for football and NCAA basketball predictions using XGBoost, with FastAPI REST API and Airflow orchestration.
 
@@ -507,3 +511,19 @@ For issues and questions, please open an issue on the repository.
 - [ ] Create web dashboard
 - [ ] Add betting strategy backtesting
 - [ ] Implement A/B testing for models
+
+## Sport result updates
+
+NBA, NCAAB, WNBA, NFL and NCAAF have dedicated result updater entry points, such
+as `py -3 -m etl.update_nba_results --days 7`. Football retains
+`py -3 -m etl.update_results`. See [sport result updates](docs/SPORT_RESULT_UPDATES.md)
+for all commands, date ranges, read-only checks, storage and final-score policy.
+
+For upcoming NCAAB/NFL/NCAAF fixtures and current/historical odds collection, run
+`py -3 -m etl.fetch_sport_market_data --sports ncaab nfl ncaaf --years 2025 2026`.
+See [sport market collection](docs/SPORT_MARKET_COLLECTION.md) for credentials,
+source terms, archive timing restrictions, coverage and provider-quota blockers.
+
+To collect through the requested R packages, see the isolated
+[oddsapiR / hoopR / ncaahoopR adapter](r/README.md). Its Python entry point is
+`py -3 -m etl.fetch_r_sport_data --sports ncaab nfl ncaaf`; R stays outside request handling.

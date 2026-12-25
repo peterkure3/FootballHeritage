@@ -1,10 +1,23 @@
 # Running FootballHeritage without an AI agent
 
+For operation while this computer is off, use the
+[cloud worker setup](../../deploy/cloud/README.md). It moves collection,
+prediction generation, publication and queued feature computation to an always-on
+Linux host. Hosting and source-data/model transfer are separate deployment steps.
+
 All commands below run locally. No Codex account, AI agent, or chat session is required.
+The daily and weekly runners include a [CLI progress monitor](CLI_PROGRESS.md) with measured
+work counts, indeterminate tasks, safe plain output and optional task weights.
 Keep this repository, the local PostgreSQL databases, private `.env` files, raw history,
 and model artifacts backed up. The scripts do not recreate missing credentials or training data.
 
 ## Normal operation
+
+For the separately activated Nations League model, run
+`.\scripts\update-nations-league.ps1` from the repository root to fetch official
+results, update fixtures and refresh forecasts. See
+[Nations League active-model runbook](NATIONS_LEAGUE_ACTIVE.md). This updater
+currently runs on demand and does not retrain the model.
 
 Open PowerShell in the repository and run:
 

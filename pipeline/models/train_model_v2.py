@@ -29,6 +29,7 @@ from models.validation import chronological_split, probability_metrics
 from models.selection import fit_odds_aware
 from models.training_progress import TrainingProgress
 from models.training_resources import training_threads
+from cli_progress import ProgressReporter
 
 logger = setup_logger(__name__, LOG_LEVEL)
 MODEL_VERSION = "2.1.0"
@@ -115,9 +116,15 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
             raise ValueError(f"{name} period must contain all three classes")
     train, tune, calibration, test = [splits[k] for k in ["train", "tune", "calibration", "test"]]
     selection = None
+    work = ProgressReporter.from_environment()
+    selection_stages = 12
+    work_total = selection_stages + 2 if strategy == 'odds-aware' else 5
+    work.update('football_candidate', 0, work_total, 'completed training stages')
     if strategy == "odds-aware":
         logger.info("Selecting separate market and history experts on the tuning period")
-        with training_threads(threads), TrainingProgress(total=12, logger=logger) as progress:
+        with training_threads(threads), TrainingProgress(total=selection_stages, logger=logger,
+                on_advance=lambda completed, _total: work.update(
+                    'football_candidate', completed, work_total, 'completed training stages')) as progress:
             calibrated, selection = fit_odds_aware(
                 X, y, splits, trees, progress=progress, selection_max_rows=selection_max_rows,
                 logistic_max_iter=logistic_max_iter, logistic_solver=logistic_solver, threads=threads)
@@ -127,12 +134,15 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
         model = create_ensemble_model(trees, threads)
         logger.info("Training chronological ensemble for tuning-period evaluation")
         model.fit(X.iloc[train], y[train], dates=fixtures.iloc[train].date)
+        work.update('football_candidate', 1, work_total, 'completed training stages')
         tune_metrics = probability_metrics(y[tune], model.predict_proba(X.iloc[tune]), list(encoder.classes_))
         logger.info("Refitting on train+tune, leaving calibration and test untouched")
         development = np.concatenate([train, tune])
         model.fit(X.iloc[development], y[development], dates=fixtures.iloc[development].date)
+        work.update('football_candidate', 2, work_total, 'completed training stages')
         calibrated = CalibratedClassifierCV(FrozenEstimator(model), method="sigmoid", cv=2)
         calibrated.fit(X.iloc[calibration], y[calibration])
+        work.update('football_candidate', 3, work_total, 'completed training stages')
     else:
         raise ValueError(f"Unknown model strategy: {strategy}")
     # Histogram inference also uses OpenMP; keep evaluation within the same CPU budget.
@@ -150,6 +160,7 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
         for league in fixtures.iloc[test].competition.dropna().unique():
             subset = fixtures.iloc[test].competition.eq(league).to_numpy()
             by_league[str(league)] = probability_metrics(y[test][subset], probabilities[subset], list(encoder.classes_))
+    work.update('football_candidate', work_total - 1, work_total, 'completed training stages')
     dataset_path = output_dir / "dataset.parquet"
     fixtures.to_parquet(dataset_path, index=False)
     missing = ~covered
@@ -169,6 +180,7 @@ def train_model(output_dir: Path = None, trees: int = 200, threads: int = 2,
     joblib.dump(encoder, output_dir / f"label_encoder_v{MODEL_VERSION}.pkl")
     joblib.dump(FEATURE_NAMES, output_dir / f"features_v{MODEL_VERSION}.pkl")
     save_json(metrics, output_dir / f"metrics_v{MODEL_VERSION}.json")
+    work.update('football_candidate', work_total, work_total, 'completed training stages')
     logger.info(f"Candidate saved to {output_dir}; test accuracy={test_metrics['accuracy']:.4f}, log_loss={test_metrics['log_loss']:.4f}")
     return metrics
 

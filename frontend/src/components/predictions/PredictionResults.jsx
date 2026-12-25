@@ -320,7 +320,6 @@ function SportPredictionResults({ sport }) {
       if (data.sport !== slug) throw new Error(`The source did not return ${sport} performance.`);
       return data;
     }),
-    retry: 1,
   });
   return <section aria-label="Settled prediction performance">
     <div className="pd-section-heading"><h2>{sport} measured performance.</h2><p>One retained pre-tipoff forecast per fixture. Finals include overtime; pending and ambiguous results never count as losses.</p></div>

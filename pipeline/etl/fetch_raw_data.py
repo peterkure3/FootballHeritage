@@ -6,11 +6,15 @@ Save JSON responses to data/raw/ directories.
 import sys
 import os
 import time
+import re
+from email.utils import parsedate_to_datetime
+from datetime import timezone
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import requests
+from cli_progress import ProgressReporter
 
 # Add parent directory to path for imports
 sys.path.append(str(Path(__file__).parent.parent))
@@ -65,6 +69,35 @@ class FootballDataOrgFetcher:
             "X-Auth-Token": api_key,
             "Content-Type": "application/json"
         }
+
+    def _get(self, url: str, **kwargs):
+        """Retry only rate limits, respecting the provider's requested cooldown.
+
+        Three attempts and a maximum 120-second individual wait keep collection
+        bounded. Longer cooldowns fail visibly rather than retrying too early.
+        """
+        for attempt in range(1, 4):
+            response = self.session.get(url, **kwargs)
+            if response.status_code != 429 or attempt == 3:
+                return response
+            delay = 60.
+            retry_after = response.headers.get('Retry-After', '')
+            try:
+                delay = float(retry_after)
+            except (ValueError, TypeError):
+                try:
+                    delay = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+                except (ValueError, TypeError, OverflowError):
+                    match = re.search(r'wait\s+(\d+)\s+seconds', response.text, re.I)
+                    if match:
+                        delay = float(match.group(1))
+            if not 0 <= delay <= 120:
+                return response
+            # One second margin avoids racing the provider's window boundary.
+            delay = min(120., delay + 1)
+            logger.warning('football-data.org HTTP 429; waiting %.0fs before retry %s/3', delay, attempt + 1)
+            response.close()
+            time.sleep(delay)
     
     def fetch_competitions(self) -> Dict:
         """
@@ -83,7 +116,7 @@ class FootballDataOrgFetcher:
             return cached
 
         try:
-            response = self.session.get(
+            response = self._get(
                 url,
                 headers=self.headers,
                 timeout=API_TIMEOUT
@@ -141,7 +174,7 @@ class FootballDataOrgFetcher:
             return cached
 
         try:
-            response = self.session.get(
+            response = self._get(
                 url,
                 headers=self.headers,
                 params=params,
@@ -182,7 +215,7 @@ class FootballDataOrgFetcher:
             return cached
 
         try:
-            response = self.session.get(
+            response = self._get(
                 url,
                 headers=self.headers,
                 timeout=API_TIMEOUT
@@ -318,6 +351,10 @@ def fetch_football_data_org() -> bool:
     ensure_dir(FOOTBALL_DATA_ORG_DIR)
     
     failures = 0
+    progress = ProgressReporter.from_environment()
+    completed = 0
+    total = 1 + len(TRACKED_COMPETITIONS)
+    progress.update('football_fetch', completed, total, 'saved API responses')
     # Fetch competitions
     try:
         competitions = fetcher.fetch_competitions()
@@ -325,6 +362,8 @@ def fetch_football_data_org() -> bool:
             competitions,
             FOOTBALL_DATA_ORG_DIR / f"competitions_{timestamp}.json"
         )
+        completed += 1
+        progress.update('football_fetch', completed, total, 'saved API responses')
     except Exception as e:
         logger.error(f"Failed to fetch competitions: {str(e)}")
         failures += 1
@@ -340,6 +379,8 @@ def fetch_football_data_org() -> bool:
                 matches,
                 FOOTBALL_DATA_ORG_DIR / f"matches_{comp_code}_{timestamp}.json"
             )
+            completed += 1
+            progress.update('football_fetch', completed, total, 'saved API responses')
         except Exception as e:
             logger.error(f"Failed to fetch matches for {comp_code}: {str(e)}")
             failures += 1
@@ -361,6 +402,10 @@ def fetch_the_odds_api() -> bool:
 
     sports = ODDS_API_SPORTS if ODDS_API_SPORTS else [ODDS_API_SPORT]
     failures = 0
+    progress = ProgressReporter.from_environment()
+    completed = 0
+    total = 2 * len(sports)
+    progress.update('football_odds', completed, total, 'saved API responses')
 
     # Fetch odds
     for sport in sports:
@@ -375,6 +420,8 @@ def fetch_the_odds_api() -> bool:
                 {"events": odds, "fetched_at": timestamp, "sport": sport, "regions": ODDS_API_REGIONS, "markets": ODDS_API_MARKETS},
                 THE_ODDS_API_DIR / f"odds_{sport}_{timestamp}.json"
             )
+            completed += 1
+            progress.update('football_odds', completed, total, 'saved API responses')
         except Exception as e:
             logger.error(f"Failed to fetch odds for {sport}: {str(e)}")
             failures += 1
@@ -390,6 +437,8 @@ def fetch_the_odds_api() -> bool:
                 {"events": scores, "fetched_at": timestamp, "sport": sport},
                 THE_ODDS_API_DIR / f"scores_{sport}_{timestamp}.json"
             )
+            completed += 1
+            progress.update('football_odds', completed, total, 'saved API responses')
         except Exception as e:
             logger.error(f"Failed to fetch scores for {sport}: {str(e)}")
             failures += 1

@@ -18,6 +18,7 @@ from models.league_data import load_histories
 from models.selection import expert_candidates
 from models.training_resources import training_threads
 from models.validation import chronological_split, probability_metrics
+from cli_progress import ProgressReporter
 
 DOMESTIC_LEAGUES = ['PD', 'BL1', 'SA', 'FL1', 'PPL', 'DED', 'ELC', 'BSA']
 
@@ -89,7 +90,7 @@ def main() -> None:
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--publish', action='store_true', help='Generate and publish evaluated league forecasts after training')
     args = parser.parse_args()
-    if args.threads < 1 or any(code not in [*DOMESTIC_LEAGUES, 'PL', 'CL'] for code in args.leagues):
+    if args.threads < 1 or any(code not in [*DOMESTIC_LEAGUES, 'PL', 'CL', 'UNL'] for code in args.leagues):
         parser.error('Use supported league codes and at least one thread')
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     output = args.output_dir or MODEL_DIR/'league_models'/stamp
@@ -103,9 +104,14 @@ def main() -> None:
         raise ValueError(f'League histories below the 1000-game minimum: {insufficient}')
     report = {'run_id': output.name, 'created_at': datetime.now(timezone.utc).isoformat(),
               'identity_sha256': hashlib.sha256(identities).hexdigest(), 'leagues': {}}
+    work = ProgressReporter.from_environment()
+    work.update('league_candidates', 0, len(args.leagues), 'completed league bundles')
+    completed = 0
     for code in args.leagues:
         report['leagues'][code] = train_league(code, histories[code], output/code, args.threads)
         (output/'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        completed += 1
+        work.update('league_candidates', completed, len(args.leagues), 'completed league bundles')
     print(f'League model report: {output / "report.json"}', flush=True)
     if args.publish:
         from models.predict_football_leagues import predict

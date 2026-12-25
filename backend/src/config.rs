@@ -153,6 +153,12 @@ impl AppConfig {
                 .map_err(|_| anyhow::anyhow!("Invalid HEALTH_CHECK_INTERVAL_SECONDS"))?,
         };
 
+        if config.login_rate_limit_per_minute == 0
+            || config.register_rate_limit_per_hour == 0
+            || config.bet_rate_limit_per_minute == 0
+        {
+            return Err(anyhow::anyhow!("Operation rate limits must be positive"));
+        }
         if !config.validate_jwt_secret() {
             return Err(anyhow::anyhow!("JWT_SECRET must be at least 32 characters"));
         }

@@ -43,11 +43,12 @@ def raw_event(event, now):
 
 def load_raw(now):
     """NBA wrapper stores captures separately from the generic offer importer."""
+    from etl.fetch_sport_market_data import load_market_fixtures
     paths = []
     for directory, pattern in [('nba','nba_odds_*.json'),('ncaab','*odds*.json'),
                                ('the_odds_api','odds_*.json'),('player_props','*.json')]:
         paths.extend(sorted((RAW_DATA_DIR/directory).glob(pattern), key=lambda p:p.stat().st_mtime, reverse=True)[:10])
-    fixtures = []
+    fixtures = load_market_fixtures(now, RAW_DATA_DIR / 'sport_markets')
     for path in paths:
         payload = json.loads(path.read_text(encoding='utf-8'))
         events = payload if isinstance(payload,list) else payload.get('events',[])

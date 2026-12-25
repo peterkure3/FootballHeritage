@@ -24,7 +24,6 @@ FootballHeritage — A comprehensive AI-powered sports betting platform with rea
 | `backend/` (src, Cargo.toml) | 02-architecture, 03-build | API contracts, DB schema |
 | `frontend/` (src, package.json) | 02-architecture, 03-build | UI component tree, routing |
 | `pipeline/` (api/, etl/, models/) | 01-discovery, 02-architecture, 03-build | ETL logic, ML models, scraper config |
-| `chatbot/` (src, package.json) | 02-architecture, 03-build | Genkit flows, prompt templates |
 
 ## Global Rules
 - Every stage writes one primary deliverable to its output/ folder

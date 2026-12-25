@@ -12,6 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from api.betting_intel import MAX_QUOTE_AGE, SPORTS, build_intelligence, timestamp
+from cli_progress import ProgressReporter
 
 
 def explicit_ev(market: dict) -> None:
@@ -111,8 +112,11 @@ def analyze(snapshot: dict, now: datetime, timezone_name: str = 'Africa/Kampala'
 
 
 def write_report(result: dict, output: Path) -> None:
+    progress = ProgressReporter.from_environment()
+    progress.update('export', 0, 3, 'written files')
     output.mkdir(parents=True, exist_ok=False)
     (output / 'analysis.json').write_text(json.dumps(result, indent=2, allow_nan=False), encoding='utf-8')
+    progress.update('export', 1, 3, 'written files')
     lines = [f"# Market report - {result['date']}", '',
              f"Generated {result['generated_at']}. Snapshot {result['snapshot_at']}.", '',
              'Prices pass the existing observation-age, kickoff, market and cross-book timing gates.',
@@ -135,12 +139,14 @@ def write_report(result: dict, output: Path) -> None:
                   'Candidate previews, when explicitly requested, remain inactive. Full provenance and exclusions are in analysis.json.',
                   'Empty coverage means no eligible data; it does not establish that no opportunities exist.'])
     (output / 'report.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    progress.update('export', 2, 3, 'written files')
     fields = ['home_team', 'away_team', 'kickoff', 'selection', 'probability', 'bookmaker',
               'decimal_odds', 'gross_ev_fraction', 'gross_ev_pct']
     with (output / 'picks.csv').open('w', encoding='utf-8', newline='') as stream:
         writer = csv.DictWriter(stream, fields, extrasaction='ignore')
         writer.writeheader()
         writer.writerows(picks)
+    progress.update('export', 3, 3, 'written files')
 
 
 def main() -> int:

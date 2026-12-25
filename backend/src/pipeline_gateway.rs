@@ -2,6 +2,21 @@
 use crate::features::{self, FeatureError};
 use actix_web::{web, HttpRequest, HttpResponse};
 use sqlx::PgPool;
+use std::sync::OnceLock;
+
+fn upstream_client() -> Result<&'static reqwest::Client, &'static reqwest::Error> {
+    static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(3))
+                .timeout(std::time::Duration::from_secs(45))
+                .pool_max_idle_per_host(4)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+        })
+        .as_ref()
+}
 
 struct GatewayConfig {
     base: String,
@@ -93,13 +108,15 @@ async fn proxy_with_config(
         .map_err(|_| FeatureError::Invalid)?
         .query_pairs()
         .any(|(k, v)| k == "refresh" && !matches!(v.as_ref(), "false" | "0" | ""));
-    if refresh
+    let mut admin_id = None;
+    if tail.starts_with("admin-operations/")
+        || refresh
         || tail == "predictions/backtest"
         || tail == "predictions/validate-data"
         || (req.method() != actix_web::http::Method::GET
             && !(req.method() == actix_web::http::Method::POST && read_only_post.contains(&tail)))
     {
-        features::administrator(&req, &pool).await?;
+        admin_id = Some(features::administrator(&req, &pool).await?);
     }
     if tail == "predictions/run-pipeline" && std::env::var("APP_ENV").as_deref() == Ok("production")
     {
@@ -120,22 +137,20 @@ async fn proxy_with_config(
         },
         req.query_string()
     );
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(45))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    else {
+    let Ok(client) = upstream_client() else {
         return Ok(unavailable("UPSTREAM_UNAVAILABLE"));
     };
     let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes())
         .map_err(|_| FeatureError::Invalid)?;
-    let response = client
+    let mut upstream = client
         .request(method, url)
         .header("X-Internal-Token", config.token)
         .header("Content-Type", "application/json")
-        .body(body.to_vec())
-        .send()
-        .await;
+        .body(body.to_vec());
+    if let Some(id) = admin_id {
+        upstream = upstream.header("X-Admin-Id", id.to_string());
+    }
+    let response = upstream.send().await;
     let Ok(response) = response else {
         return Ok(HttpResponse::ServiceUnavailable().json(serde_json::json!({"error":{"code":"UPSTREAM_UNAVAILABLE","message":"Prediction service is unavailable."}})));
     };
@@ -164,6 +179,30 @@ mod tests {
     use std::net::TcpListener;
 
     const TOKEN: &str = "pipeline-gateway-test-token-at-least-32-bytes";
+
+    #[actix_web::test]
+    async fn operational_reads_and_writes_require_an_authenticated_administrator() {
+        for (method, tail) in [
+            (actix_web::http::Method::GET, "admin-operations/tasks"),
+            (actix_web::http::Method::GET, "admin-operations/runs"),
+            (actix_web::http::Method::POST, "admin-operations/runs"),
+        ] {
+            let request = aw_test::TestRequest::default()
+                .method(method)
+                .uri(&format!("/api/v1/pipeline/{tail}"))
+                .param("tail", tail)
+                .to_http_request();
+            let result = proxy_with_config(request, web::Bytes::new(), unused_pool(), None).await;
+            assert!(matches!(result, Err(FeatureError::Unauthorized)));
+        }
+        for (method, path) in [
+            ("GET", "admin-operations/tasks"),
+            ("GET", "admin-operations/runs"),
+            ("POST", "admin-operations/runs"),
+        ] {
+            assert!(crate::durable_gateway::route(method, path).unwrap().admin);
+        }
+    }
 
     #[test]
     fn validates_server_configuration_without_exposing_secrets() {

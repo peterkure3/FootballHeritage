@@ -316,6 +316,11 @@ pub async fn chat(
             "Invalid bounded chat context",
         );
     }
+    if let Err(error) =
+        crate::shared_limits::enforce_request(&req, &pool, "chat", &user.to_string(), 20, 60).await
+    {
+        return actix_web::ResponseError::error_response(&error);
+    }
     match chat_turn(pool.get_ref(), agent.get_ref(), user, &body).await {
         Ok(reply) => HttpResponse::Ok().json(reply),
         Err(response) => response,

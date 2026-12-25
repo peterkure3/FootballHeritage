@@ -20,12 +20,17 @@ SCHEDULER_LOCK = 71604261027
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env", type=Path, required=True)
+    parser.add_argument(
+        "--env",
+        type=Path,
+        help="Optional private env file; containers use injected variables",
+    )
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    if not args.env.is_file():
-        parser.error("The private sync environment file does not exist")
-    load_dotenv(args.env, override=False)
+    if args.env is not None:
+        if not args.env.is_file():
+            parser.error("The private sync environment file does not exist")
+        load_dotenv(args.env, override=False)
     required = (
         "SYNC_LOCAL_DATABASE_URL",
         "SYNC_NEON_DATABASE_URL",

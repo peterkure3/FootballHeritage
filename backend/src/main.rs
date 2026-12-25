@@ -1,7 +1,6 @@
 use actix_cors::Cors;
 use actix_web::{web, App, HttpServer};
 use rustls::pki_types::CertificateDer;
-use sqlx::postgres::PgPoolOptions;
 use std::rc::Rc;
 use tracing::{debug, error, info, warn};
 use tracing_subscriber::Layer;
@@ -11,6 +10,7 @@ mod auth;
 mod betting_simple;
 mod config;
 mod crypto;
+mod database;
 mod durable_gateway;
 mod errors;
 mod features;
@@ -18,6 +18,7 @@ mod handlers;
 mod middleware;
 mod models;
 mod monitoring;
+mod password_work;
 mod pick_selection;
 mod pipeline_gateway;
 mod published;
@@ -27,6 +28,7 @@ mod rates;
 #[cfg(test)]
 mod session_tests;
 mod sessions;
+mod shared_limits;
 mod utils;
 
 use config::AppConfig;
@@ -37,6 +39,7 @@ async fn main() -> std::io::Result<()> {
 }
 
 pub(crate) async fn run_server() -> std::io::Result<()> {
+    let initialized_at = std::time::Instant::now();
     // Initialize tracing
     tracing_subscriber::registry()
         .with(
@@ -58,6 +61,11 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
     })?;
 
     info!("Starting Football Heritage Betting API Server");
+    if let Ok(value) = std::env::var("DISTRIBUTED_RATE_LIMITS") {
+        value
+            .parse::<bool>()
+            .map_err(|_| std::io::Error::other("Invalid DISTRIBUTED_RATE_LIMITS"))?;
+    }
     info!(
         "Environment: {}",
         if config.is_development() {
@@ -68,17 +76,9 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
     );
 
     // Initialize database connection pool
-    let db_pool = PgPoolOptions::new()
-        .max_connections(
-            std::env::var("DB_MAX_CONNECTIONS")
-                .unwrap_or_else(|_| "10".into())
-                .parse()
-                .map_err(|_| std::io::Error::other("Invalid DB_MAX_CONNECTIONS"))?,
-        )
-        .min_connections(1)
-        .acquire_timeout(std::time::Duration::from_secs(30))
-        .idle_timeout(std::time::Duration::from_secs(600))
-        .max_lifetime(std::time::Duration::from_secs(1800))
+    let pool_settings = database::PoolSettings::from_env(config.is_development())?;
+    let db_pool = pool_settings
+        .options()
         .connect(&config.database_url)
         .await
         .map_err(|e| {
@@ -86,7 +86,12 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
             std::io::Error::other("Database connection failed")
         })?;
 
-    info!("Database connection pool initialized successfully");
+    info!(
+        max_connections = pool_settings.max,
+        min_connections = pool_settings.min,
+        acquire_timeout_seconds = pool_settings.acquire_seconds,
+        "Database pool initialized"
+    );
 
     // Persistent hosts can run the dedicated migration binary with a separate
     // credential, then serve requests with a non-owner account.
@@ -188,6 +193,10 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
     // Create HTTP server
     let allowed_origins = config.allowed_origins.clone();
     let auth_service_for_app = auth_service.clone();
+    info!(
+        initialization_ms = initialized_at.elapsed().as_millis() as u64,
+        workers, "Application initialized"
+    );
     let server = HttpServer::new(move || {
         // Configure CORS
         let allowed_origins_clone = allowed_origins.clone();
@@ -211,6 +220,7 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
                 actix_web::http::header::HeaderName::from_static("x-data-source"),
                 actix_web::http::header::HeaderName::from_static("x-generated-at"),
                 actix_web::http::header::HeaderName::from_static("x-fresh-until"),
+                actix_web::http::header::HeaderName::from_static("x-request-id"),
                 actix_web::http::header::RETRY_AFTER,
             ])
             .supports_credentials()
@@ -224,9 +234,6 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
             .app_data(rag_agent.clone())
             .app_data(rate_limiters.clone())
             .app_data(monitoring_service.clone())
-            .wrap(middleware::monitoring::Metrics::new(
-                monitoring_service.clone(),
-            ))
             .wrap(features::FeatureGate)
             .wrap(middleware::rate_limit::RateLimitMiddleware::new())
             .wrap(cors)
@@ -234,6 +241,9 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
             .wrap(actix_web::middleware::Compress::default())
             .wrap(actix_web::middleware::NormalizePath::trim())
             .wrap(crate::middleware::security_headers::SecurityHeaders)
+            .wrap(middleware::monitoring::Metrics::new(
+                monitoring_service.clone(),
+            ))
             .service(
                 web::scope("/api/v1")
                     .route(

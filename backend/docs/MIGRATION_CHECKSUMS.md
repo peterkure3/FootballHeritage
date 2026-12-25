@@ -12,3 +12,7 @@ Verification on 2026-10-24:
 - Git attributes enforce LF for the affected migrations while leaving older source bytes unchanged.
 
 Rebuild with Cargo before reusing an old executable: migration checksums are embedded in the binary. SQLx 0.7.4 emits `include_str!` references so Cargo tracks changes to existing migration files. Do not fix this error by deleting migration history, updating stored checksums, disabling validation, or rewriting applied SQL. A checksum that does not match an original source/line-ending variant requires its own investigation. Compare target-database checksums read-only before moving older migration history across platforms.
+
+## Authorized admin seed removal — 2026-12-12
+
+Migration `20251024000001` is a deliberate exception to the historical immutability rule: the user authorized removing its seeded privileged account and placeholder wallet. Its sanitized bytes are explicitly pinned to LF in `.gitattributes`. The exact known original and replacement SHA-384 checksums are guarded in `backend/scripts/reconcile_admin_seed_migration.sql`. Use that procedure only after verifying a separate named administrator, transferring superadmin ownership if the legacy account is the sole superadmin, disabling the legacy account, revoking sessions, and pausing runners. Rebuild embedded migration binaries. Other migration checksums remain unchanged. See `backend/MIGRATION_INSTRUCTIONS.md` and `stages/05-deploy/output/admin-seed-removal-20261212.md`.

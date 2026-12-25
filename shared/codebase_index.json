@@ -6,7 +6,7 @@
     "description": "A comprehensive full-stack sports betting platform with AI-powered betting advice, real-time odds, responsible gambling features, ML-driven matchup predictions, and a RAG-enhanced chatbot assistant.",
     "architecture_pattern": "Full-stack monorepo with microservices",
     "communication": "RESTful API with JSON (dual backend: Rust + Python pipeline)",
-    "authentication": "JWT bearer tokens (shared secret between Rust backend and Node.js chatbot)",
+    "authentication": "JWT bearer tokens (issued and validated by the Rust backend)",
     "data_encryption": "AES-256-GCM for sensitive wallet balances at rest"
   },
   "stack": {
@@ -40,13 +40,6 @@
       "styling": "TailwindCSS 4.1.14",
       "state_management": "Zustand 5.0.8 (4 stores, 2 with persist)",
       "data_fetching": "TanStack React Query 5.90.5"
-    },
-    "chatbot": {
-      "language": "Node.js / Express",
-      "ai_framework": "Google Gemini 2.0 Flash + text-embedding-004",
-      "rag": "Hybrid search (pgvector + PostgreSQL full-text) with Reciprocal Rank Fusion",
-      "caching": "Redis with intent-aware TTL",
-      "port": "3000"
     },
     "database": {
       "primary": "PostgreSQL 14+",
@@ -102,14 +95,6 @@
         "scripts/": "Data cleanup and standardization utilities"
       }
     },
-    "chatbot/": {
-      "purpose": "RAG-enhanced AI chatbot microservice",
-      "subdirs": {
-        "flows/": "Conversation flow implementations (chat.js - legacy Genkit, chat-rag.js - active RAG flow)",
-        "services/": "Backing services (cache.js - Redis, embeddings.js, retrieval.js, knowledge-retrieval.js, router.js)",
-        "scripts/": "Utility scripts (setup-rag.ps1)"
-      }
-    },
     "scripts/": {
       "purpose": "Database backup/restore utilities",
       "files": ["backup_databases.py", "backup_databases.bat", "restore_databases.py", "restore_databases.bat"]
@@ -118,33 +103,28 @@
   "data_flow": {
     "odds_ingestion": "The Odds API → fetch_raw_data (raw JSON) → ingest_oddsapi_offers (provider_events + odds_offers) → match_oddsapi_events (canonical events) → compute_intelligence (devigged_odds, ev_bets, arbitrage)",
     "ml_pipeline": "fetch_raw_data → transform (feature engineering → Parquet) → load_to_db (football_betting) → train_model (XGBoost/Ensemble) → predict (predictions table) → sync_to_backend (canonical events)",
-    "chatbot_request": "Frontend → Rust backend (JWT proxy) → Node.js chatbot → query route → Redis cache check → PostgreSQL hybrid retrieval → Gemini 2.0 Flash → cache response → return",
+    "chat_request": "Frontend → Rust backend → in-process RAG agent (backend/src/rag.rs) → published PostgreSQL evidence → optional Gemini → return",
     "betting_flow": "User → select odds → place bet → validate event/limits → deduct wallet → create bet record → settle on event completion"
   },
   "state_management": {
     "backend": "Stateless REST (JWT sessions tracked via in-memory DashMap)",
-    "frontend": "Zustand stores (auth, betting, parlay with localStorage persist, settings with localStorage persist) + TanStack Query cache",
-    "chatbot": "Redis cache for RAG responses + PostgreSQL for persistent data"
+    "frontend": "Zustand stores (auth, betting, parlay with localStorage persist, settings with localStorage persist) + TanStack Query cache"
   },
   "storage": {
     "primary_database": "PostgreSQL with two databases: football_betting (pipeline data) and football_heritage (user data, canonical events, betting intelligence)",
-    "cache": "Redis for chatbot response caching and RAG acceleration",
     "file_cache": "File-based JSON cache for API responses in pipeline (with TTL and SHA-256 key hashing)",
     "model_store": "Serialized ML models in pipeline/models/model_store/ (.pkl format)"
   },
   "rebuild_steps": {
-    "prerequisites": ["Rust 1.70+", "Node.js 18+", "PostgreSQL 14+", "Redis 7+", "Python 3.10+", "Gemini API key (free tier)"],
+    "prerequisites": ["Rust 1.70+", "Node.js 18+", "PostgreSQL 14+", "Python 3.10+", "Gemini API key (free tier)"],
     "backend": "cd backend; cp .env.example .env; cargo sqlx database create; cargo sqlx migrate run; cargo run --release",
     "frontend": "cd frontend; npm install; npm run dev",
-    "chatbot": "cd chatbot; npm install; npm run dev",
     "pipeline": "cd pipeline; pip install -r requirements.txt; python -m api.main",
-    "rag_setup": "cd chatbot; node scripts/sync-embeddings.js",
     "database_backup": "cd scripts; python backup_databases.py --db-password YOUR_PASSWORD"
   },
   "security_notes": [
     "All .env files contain secrets (DB passwords, API keys, JWT secrets, encryption keys) - ensure they are never committed",
     "Wallet balances are encrypted with AES-256-GCM - the ENCRYPTION_KEY must be 32 bytes and backed up safely",
-    "JWT_SECRET must match across backend/ and chatbot/ for auth to work",
     "CORS is configured explicitly via ALLOWED_ORIGINS in all services (no wildcard origins)",
     "Rate limiting is applied at multiple levels: global IP (100/min), per-user betting (5/min), per-IP login (10/min)",
     "Playwright tests are written but config is disabled - re-enable for E2E testing",
@@ -172,7 +152,7 @@
       "limits": "Gambling limits get/update, self-exclusion",
       "sports": "Sports/leagues/categories metadata",
       "parlay": "Calculate, save, get, delete parlays",
-      "chat": "Proxy to Node.js chatbot microservice",
+      "chat": "Rust RAG chat and health check",
       "intelligence": "Devigged odds, EV bets, arbitrage queries + refresh trigger",
       "admin/users": "User management (list, detail, status, verify)",
       "admin/events": "Event CRUD with status management",
@@ -247,12 +227,6 @@
     ],
     "scheduling": ["Python scheduler (schedule library) - daily at 08:00, weekly retrain Sunday 02:00", "Airflow DAG - weekly Sunday midnight", "Windows batch scripts for Task Scheduler"]
   },
-  "chatbot": {
-    "architecture": "RAG-enhanced microservice with intent routing",
-    "rag_pipeline": "Query routing → Redis cache check → PostgreSQL hybrid retrieval (pgvector + full-text) → Knowledge base retrieval → User context → Gemini 2.0 Flash → Cache storage",
-    "intent_routing": "Classifies queries as games, betting, statistics, account, help, or general with team/sport/time extraction",
-    "services": ["Redis caching (ioredis)", "PostgreSQL (pg) with pgvector", "Google Gemini (REST API)", "Embeddings (text-embedding-004)"]
-  },
   "api_endpoints": {
     "backend_rust": {
       "port": "8080 (or 8888 per frontend .env)",
@@ -263,10 +237,6 @@
       "port": "5555",
       "prefix": "/api/v1",
       "endpoints": "~12 endpoints: health, matches, predictions, history-data, accuracy-data, versions, best-value-bets, predict-matchup, update-results, intelligence (devig/ev/arbitrage)"
-    },
-    "chatbot": {
-      "port": "3000",
-      "endpoints": "POST /chat, GET /health"
     }
   }
 }

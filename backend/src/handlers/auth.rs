@@ -7,8 +7,6 @@ use crate::monitoring::MonitoringService;
 use crate::rates::RateLimiters;
 use crate::utils::{extract_ip_address, extract_user_agent, generate_session_id, validate_age};
 use actix_web::{web, HttpRequest, HttpResponse};
-use argon2::password_hash::{rand_core::OsRng, SaltString};
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -62,6 +60,15 @@ pub async fn register(
     // Check rate limit
     let ip_address = extract_ip_address(&req);
     rate_limiters.check_register_limit(&ip_address)?;
+    crate::shared_limits::enforce(
+        &pool,
+        &config,
+        "register",
+        &ip_address,
+        config.register_rate_limit_per_hour,
+        3600,
+    )
+    .await?;
 
     // Validate age (21+)
     validate_age(&body.date_of_birth)?;
@@ -81,15 +88,7 @@ pub async fn register(
     }
 
     // Hash password with Argon2
-    let salt = SaltString::generate(&mut OsRng);
-    let argon2 = Argon2::default();
-    let password_hash = argon2
-        .hash_password(body.password.as_bytes(), &salt)
-        .map_err(|e| {
-            error!("Failed to hash password: {}", e);
-            AppError::Internal("Password hashing failed".to_string())
-        })?
-        .to_string();
+    let password_hash = crate::password_work::hash(body.password.clone()).await?;
 
     // Create user
     let mut transaction = pool.begin().await?;
@@ -204,6 +203,15 @@ pub async fn login(
     // Check rate limit
     let ip_address = extract_ip_address(&req);
     rate_limiters.check_login_limit(&ip_address)?;
+    crate::shared_limits::enforce(
+        &pool,
+        &config,
+        "login",
+        &ip_address,
+        config.login_rate_limit_per_minute,
+        60,
+    )
+    .await?;
 
     // Fetch user
     let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = $1")
@@ -227,16 +235,7 @@ pub async fn login(
     }
 
     // Verify password
-    let parsed_hash = PasswordHash::new(&user.password_hash).map_err(|e| {
-        error!("Failed to parse password hash: {}", e);
-        AppError::Internal("Authentication error".to_string())
-    })?;
-
-    let argon2 = Argon2::default();
-    if argon2
-        .verify_password(body.password.as_bytes(), &parsed_hash)
-        .is_err()
-    {
+    if !crate::password_work::verify(body.password.clone(), user.password_hash.clone()).await? {
         let lock_minutes = i64::try_from(config.account_lock_minutes)
             .map_err(|_| AppError::Configuration("Invalid account lock duration".into()))?;
         // The threshold is evaluated against the locked database row, not the
