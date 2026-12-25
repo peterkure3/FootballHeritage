@@ -273,33 +273,76 @@ class DatabaseTests(unittest.TestCase):
             events = [dict(row) for row in cursor.fetchall()]
         deliver(self.remote, events)
         # A new receipt identity cannot reuse a version with different content.
-        modified = [{**event, "event_id": str(uuid.uuid4()), "payload": {"value": 999}}
-                    for event in events]
+        modified = [
+            {**event, "event_id": str(uuid.uuid4()), "payload": {"value": 999}}
+            for event in events
+        ]
         with self.assertRaises(ConflictError):
             deliver(self.remote, modified)
-        self.assertEqual(self.scalar(self.remote, "SELECT count(*) FROM published.receipts"), 2)
-        self.assertEqual(self.scalar(self.remote, "SELECT count(*) FROM published.records WHERE payload->>'value'='1'"), 2)
+        self.assertEqual(
+            self.scalar(self.remote, "SELECT count(*) FROM published.receipts"), 2
+        )
+        self.assertEqual(
+            self.scalar(
+                self.remote,
+                "SELECT count(*) FROM published.records WHERE payload->>'value'='1'",
+            ),
+            2,
+        )
 
     def test_refresh_failure_retains_last_good_without_serving_it_as_fresh(self):
         from sync.gateway import prewarm, run_one
+
         with self.local, self.local.cursor() as cursor:
-            cursor.execute((ROOT / 'backend/migrations/20261027000001_durable_gateway.sql').read_text())
-            cursor.execute((ROOT / 'backend/migrations/20261112000001_gateway_refresh_retention.sql').read_text())
-        with patch('sync.gateway.PREWARM', [('health', [])]):
+            cursor.execute(
+                (
+                    ROOT / "backend/migrations/20261027000001_durable_gateway.sql"
+                ).read_text()
+            )
+            cursor.execute(
+                (
+                    ROOT
+                    / "backend/migrations/20261112000001_gateway_refresh_retention.sql"
+                ).read_text()
+            )
+        with patch("sync.gateway.PREWARM", [("health", [])]):
             prewarm(self.remote, self.stream)
-        self.assertEqual(run_one(self.remote, self.stream, lambda _: {'status': 200, 'body': {'valid': True}})['gateway'], 'published')
+        self.assertEqual(
+            run_one(
+                self.remote,
+                self.stream,
+                lambda _: {"status": 200, "body": {"valid": True}},
+            )["gateway"],
+            "published",
+        )
         with self.remote, self.remote.cursor() as cursor:
-            cursor.execute("UPDATE published.gateway_jobs SET fresh_until=NOW()-INTERVAL '1 second'")
-        with patch('sync.gateway.PREWARM', [('health', [])]):
+            cursor.execute(
+                "UPDATE published.gateway_jobs SET fresh_until=NOW()-INTERVAL '1 second'"
+            )
+        with patch("sync.gateway.PREWARM", [("health", [])]):
             prewarm(self.remote, self.stream)
-        self.assertEqual(self.scalar(self.remote, "SELECT state FROM published.gateway_jobs"), 'queued')
+        self.assertEqual(
+            self.scalar(self.remote, "SELECT state FROM published.gateway_jobs"),
+            "queued",
+        )
 
         def fail(_):
-            raise ValueError('simulated refresh failure')
+            raise ValueError("simulated refresh failure")
 
-        self.assertEqual(run_one(self.remote, self.stream, fail)['gateway'], 'failed')
-        self.assertTrue(self.scalar(self.remote, "SELECT (response->>'valid')::boolean FROM published.gateway_jobs"))
-        self.assertEqual(self.scalar(self.remote, "SELECT count(*) FROM published.gateway_jobs WHERE state='completed' AND fresh_until>NOW()"), 0)
+        self.assertEqual(run_one(self.remote, self.stream, fail)["gateway"], "failed")
+        self.assertTrue(
+            self.scalar(
+                self.remote,
+                "SELECT (response->>'valid')::boolean FROM published.gateway_jobs",
+            )
+        )
+        self.assertEqual(
+            self.scalar(
+                self.remote,
+                "SELECT count(*) FROM published.gateway_jobs WHERE state='completed' AND fresh_until>NOW()",
+            ),
+            0,
+        )
 
     def test_concurrent_worker_is_excluded(self):
         self.publish()
@@ -326,13 +369,28 @@ class DatabaseTests(unittest.TestCase):
 
     def test_prewarm_obeys_shared_queue_admission_bound(self):
         from sync.gateway import prewarm
+
         with self.local, self.local.cursor() as cursor:
-            cursor.execute((ROOT / 'backend/migrations/20261027000001_durable_gateway.sql').read_text())
-            cursor.execute((ROOT / 'backend/migrations/20261112000001_gateway_refresh_retention.sql').read_text())
-        with patch('sync.gateway.PREWARM', [('health', [['limit', str(index)]]) for index in range(130)]):
+            cursor.execute(
+                (
+                    ROOT / "backend/migrations/20261027000001_durable_gateway.sql"
+                ).read_text()
+            )
+            cursor.execute(
+                (
+                    ROOT
+                    / "backend/migrations/20261112000001_gateway_refresh_retention.sql"
+                ).read_text()
+            )
+        with patch(
+            "sync.gateway.PREWARM",
+            [("health", [["limit", str(index)]]) for index in range(130)],
+        ):
             prewarm(self.remote, self.stream)
             prewarm(self.remote, self.stream)
-        self.assertEqual(self.scalar(self.remote, 'SELECT count(*) FROM published.gateway_jobs'), 128)
+        self.assertEqual(
+            self.scalar(self.remote, "SELECT count(*) FROM published.gateway_jobs"), 128
+        )
 
     def source_fixture(self):
         with self.local, self.local.cursor() as cursor:

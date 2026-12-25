@@ -65,7 +65,7 @@ async def dispatch(envelope, app=None, *, raise_app_exceptions=False):
             headers={
                 "Content-Type": "application/json",
                 "X-Internal-Token": os.getenv("PIPELINE_INTERNAL_TOKEN", ""),
-                "X-Admin-Id": str(envelope.get("admin_id") or ''),
+                "X-Admin-Id": str(envelope.get("admin_id") or ""),
             },
         )
         if response.status_code >= 500 or len(response.content) > 8 * 1024 * 1024:

@@ -87,7 +87,11 @@ def deliver(remote, events: list[dict]) -> None:
                 JOIN unnest(%s::text[],%s::text[]) AS keys(dataset,record_key)
                   ON r.dataset=keys.dataset AND r.record_key=keys.record_key
                 WHERE r.stream_id=%s ORDER BY r.dataset,r.record_key FOR UPDATE OF r""",
-                ([e["dataset"] for e in ordered], [e["record_key"] for e in ordered], stream),
+                (
+                    [e["dataset"] for e in ordered],
+                    [e["record_key"] for e in ordered],
+                    stream,
+                ),
             )
             existing_records = {(row[0], row[1]): row[2:] for row in cursor.fetchall()}
         for event in ordered:

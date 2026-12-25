@@ -20,7 +20,11 @@ SCHEDULER_LOCK = 71604261027
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env", type=Path, help="Optional private env file; containers use injected variables")
+    parser.add_argument(
+        "--env",
+        type=Path,
+        help="Optional private env file; containers use injected variables",
+    )
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     if args.env is not None:

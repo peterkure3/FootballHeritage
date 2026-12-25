@@ -21,7 +21,7 @@ class RankingContractTests(unittest.TestCase):
         self.assertEqual(
             contract["python_source_sha256"],
             hashlib.sha256(
-                (ROOT / "pipeline/api/ai_picks.py").read_bytes()
+                (ROOT / "pipeline/api/ai_picks.py").read_bytes().replace(b"\r\n", b"\n")
             ).hexdigest(),
         )
         for case in contract["cases"]:

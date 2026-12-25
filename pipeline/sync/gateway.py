@@ -21,7 +21,10 @@ from .neon_client import connect
 
 ROUTES = json.loads(Path(__file__).with_name("gateway_routes.json").read_text())
 PREWARM = [
-    *((f"sport-schedule/{sport}", []) for sport in ("nba", "ncaab", "nfl", "wnba", "college-football")),
+    *(
+        (f"sport-schedule/{sport}", [])
+        for sport in ("nba", "ncaab", "nfl", "wnba", "college-football")
+    ),
     ("intelligence/devigged-odds", []),
     ("intelligence/ev-bets", []),
     ("intelligence/arbitrage", []),
@@ -33,9 +36,18 @@ PREWARM = [
     ("predictions/versions", []),
     ("sport-models", []),
     ("betting-intel", []),
-    *((f"betting-intel/{sport}/settled-performance",
-       [["days", "30"], ["page", "1"], ["page_size", "10"], ["result_filter", "all"]])
-      for sport in ("nba", "ncaab")),
+    *(
+        (
+            f"betting-intel/{sport}/settled-performance",
+            [
+                ["days", "30"],
+                ["page", "1"],
+                ["page_size", "10"],
+                ["result_filter", "all"],
+            ],
+        )
+        for sport in ("nba", "ncaab")
+    ),
     ("fpl/advice", []),
     ("ncaab/games", [["limit", "50"]]),
     ("suggested-parlays", []),
@@ -46,7 +58,7 @@ PREWARM = [
 def fresh_until(path, payload, evaluated_at, ttl_seconds):
     """Expire ranking views before any visible kickoff or evidence-age boundary."""
     deadline = evaluated_at + timedelta(seconds=ttl_seconds)
-    if path.endswith('/settled-performance'):
+    if path.endswith("/settled-performance"):
         return deadline
     market_view = path.startswith(
         (
@@ -126,9 +138,14 @@ def prewarm(remote, stream):
         if not cursor.fetchone():
             return
         # Match API admission so expired views cannot bypass the backlog bound.
-        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
-                       (f"gateway-queue:{stream}",))
-        cursor.execute("SELECT count(*) FROM published.gateway_jobs WHERE stream_id=%s AND state IN ('queued','running')", (stream,))
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+            (f"gateway-queue:{stream}",),
+        )
+        cursor.execute(
+            "SELECT count(*) FROM published.gateway_jobs WHERE stream_id=%s AND state IN ('queued','running')",
+            (stream,),
+        )
         active = cursor.fetchone()[0]
         for path, query in PREWARM:
             if active >= 128:
@@ -247,7 +264,7 @@ def run_one(remote, stream, executor=execute, *, raise_errors=False):
             raise ValueError("Authorization classification mismatch")
         if envelope.get("admin"):
             # Identity is always taken from the durable job owner, never request data.
-            envelope = {**envelope, 'admin_id': str(job['owner_id'])}
+            envelope = {**envelope, "admin_id": str(job["owner_id"])}
             with remote, remote.cursor() as cursor:
                 cursor.execute(
                     "SELECT 1 FROM users WHERE id=%s AND is_active AND role IN ('admin','superadmin') AND (locked_until IS NULL OR locked_until<NOW())",
@@ -311,7 +328,11 @@ def main():
     from dotenv import load_dotenv
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env", type=Path, help="Optional private env file; containers use injected variables")
+    parser.add_argument(
+        "--env",
+        type=Path,
+        help="Optional private env file; containers use injected variables",
+    )
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     if args.env is not None:
