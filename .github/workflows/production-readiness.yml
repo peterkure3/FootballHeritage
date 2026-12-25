@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install 1.99.1 --profile minimal --component clippy,rustfmt && rustup default 1.99.1
       - name: Verify the complete migration chain and replay
         run: |
           cargo run --locked --bin migrate
@@ -51,7 +51,7 @@ jobs:
         run: python scripts/verify_auth_http.py
         working-directory: .
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright version lacks 26.04 support
     defaults:
       run:
         working-directory: frontend

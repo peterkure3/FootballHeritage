@@ -16,7 +16,7 @@ jobs:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1 # sqlx 0.7.4 does not compile on Rust 1.100
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
