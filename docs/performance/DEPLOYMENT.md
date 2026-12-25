@@ -29,7 +29,7 @@ manifests remain unchanged.
 | `PIPELINE_API_URL`, `PIPELINE_INTERNAL_TOKEN` | Development private proxy only; production reads do not require a reachable local HTTP API. |
 | `SYNC_NEON_DATABASE_URL`, worker stream | Existing outbound worker credentials, verified TLS and scoped permissions; never place in frontend. |
 | `DISTRIBUTED_RATE_LIMITS` | Default false; enable only after migration, runtime grants, ingress validation and staging quota/outage checks. Invalid boolean fails startup. |
-| `TRUSTED_PROXY_IPS` | Comma-separated exact socket-peer IP addresses; default trusts no forwarded headers. Confirm proxy appends/overwrites X-Forwarded-For. Dynamic Vercel ingress cannot be guessed from a screenshot or old log. |
+| `TRUSTED_PROXY_IPS` | Comma-separated exact socket-peer IP addresses; default trusts no forwarded headers. Confirm proxy appends/overwrites X-Forwarded-For. Not needed on Vercel: when the platform sets `VERCEL=1`, the API uses its overwritten X-Forwarded-For. The startup log line `Client address source selected` shows which applies. |
 | `FH_INCREMENTAL_TRANSFORM` | Default off. Set true on the existing locked daily runner to skip only identical verified file transformation. Remove/disable to recompute. |
 | `JWT_SECRET`, `ENCRYPTION_KEY`, `ALLOWED_ORIGINS` | Existing validation retained. Same JWT secret across instances for stable rate-key hashes. Never rotate encryption key as an optimization. |
 | `VITE_API_URL` | HTTPS Rust API origin/base; no backend secrets in any VITE variable. Build-time value requires rebuild. |
@@ -53,11 +53,11 @@ direct connection uses verified TLS and bounded statement/lock/connect timeouts.
    They retain data: one constraint is relaxed and one new table/index is added.
    Lock impact on production is **Not measured**. Take the normal backup/PITR
    checkpoint and obtain explicit production approval before applying them.
-4. Grant runtime SELECT/INSERT/UPDATE on `request_rate_limits` if using a non-owner
-   runtime role; do not grant table ownership/DDL. Keep the flag false initially.
-   Schedule bounded deletion of expired counter rows through an authorized
-   maintenance role, for example 1,000 expired keys per batch older than one day.
-   No new paid scheduler is required or provisioned by this change.
+4. Grant runtime SELECT/INSERT/UPDATE/DELETE on `request_rate_limits` if using a
+   non-owner runtime role; do not grant table ownership/DDL. Keep the flag false
+   initially. The table is required even then: public reads that queue new work are
+   always counted there (30 a minute and 300 an hour for each address), and each
+   one also removes up to 20 counters that expired more than a day ago.
 5. Apply the constraint migration before starting the new gateway worker or
    backend requeue code. Older binaries remain compatible with the relaxed
    constraint. Keep the worker running on durable infrastructure, not inside a

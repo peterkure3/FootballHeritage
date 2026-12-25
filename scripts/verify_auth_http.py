@@ -101,6 +101,189 @@ def check(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def login(base: str, email: str, password: str):
+    status, body = request(
+        base,
+        "/api/v1/auth/login",
+        method="POST",
+        data={"email": email, "password": password},
+    )
+    return status, body.get("token")
+
+
+def verify_account_protection(base, destination, owner, member, session) -> None:
+    """Lockout, password changes and administrator rank on one running API."""
+
+    def profile(token) -> int:
+        return request(base, "/api/v1/user/profile", token=token)[0]
+
+    def execute(statement, *values):
+        with connection, connection.cursor() as cursor:
+            cursor.execute(statement, values)
+            return cursor.fetchone() if cursor.description else None
+
+    email, password = member["email"], member["password"]
+    connection = psycopg2.connect(destination)
+    try:
+        check(profile(session) == 200, "Failed logins must not end existing sessions")
+        execute(
+            "UPDATE users SET locked_until=NOW()-INTERVAL '1 second' WHERE email=%s",
+            email,
+        )
+        check(login(base, email, "known-wrong-password")[0] == 401, "Wrong password")
+        check(
+            execute(
+                "SELECT failed_login_attempts,locked_until FROM users WHERE email=%s",
+                email,
+            )
+            == (1, None),
+            "Counting must restart after a lock expires",
+        )
+        status, current = login(base, email, password)
+        check(status == 200, "An expired lock must allow a correct password")
+
+        changed = "Changed!" + secrets.token_hex(12)
+        body = {"current_password": password, "new_password": changed}
+        path = "/api/v1/user/password"
+        rejected = {**body, "current_password": "known-wrong-password"}
+        check(
+            request(base, path, method="PUT", token=current, data=rejected)[0] == 401
+            and profile(session) == 200,
+            "A rejected password change must not end sessions",
+        )
+        check(
+            request(base, path, method="PUT", token=current, data=body)[0] == 200,
+            "Password change must succeed",
+        )
+        check(profile(session) == 401, "Password change must end other sessions")
+        check(profile(current) == 200, "Password change must keep this session")
+        check(login(base, email, password)[0] == 401, "Old password must stop working")
+        check(login(base, email, changed)[0] == 200, "New password must work")
+
+        third = {**member, "email": "auth-third-test@example.test"}
+        status, registered = request(
+            base, "/api/v1/auth/register", method="POST", data=third
+        )
+        check(status == 201, "Third account must register")
+        third_token, third_id = registered["token"], registered["user"]["id"]
+        owner_id = str(
+            execute("SELECT id FROM users WHERE email=%s", owner["email"])[0]
+        )
+        execute("UPDATE users SET role='superadmin' WHERE id=%s", owner_id)
+        execute("UPDATE users SET role='admin' WHERE email=%s", email)
+        status, owner_token = login(base, owner["email"], owner["password"])
+        check(status == 200, "Superadmin must sign in")
+
+        def change(token, target, active) -> int:
+            return request(
+                base,
+                f"/api/v1/admin/users/{target}/status",
+                method="PUT",
+                token=token,
+                data={"is_active": active, "reason": "test"},
+            )[0]
+
+        check(change(current, third_id, False) == 200, "Admin may suspend a user")
+        check(profile(third_token) == 401, "Suspension must end sessions")
+        check(change(current, third_id, True) == 200, "Admin may activate a user")
+        check(profile(third_token) == 401, "Reactivation must not restore sessions")
+        check(
+            execute(
+                "SELECT details->>'reason' FROM admin_logs WHERE action='suspend_user'"
+            )
+            == ("test",),
+            "The audit entry must keep the reason",
+        )
+        execute(
+            "UPDATE users SET role='superadmin',is_active=FALSE WHERE id=%s", third_id
+        )
+        check(
+            change(current, third_id, True) == 403
+            and change(current, owner_id, False) == 403
+            and request(
+                base,
+                f"/api/v1/admin/users/{third_id}/verify",
+                method="PUT",
+                token=current,
+            )[0]
+            == 403,
+            "Admin must not change an administrator account",
+        )
+        check(
+            execute("SELECT is_active FROM users WHERE id=%s", third_id) == (False,),
+            "A rejected change must have no effect",
+        )
+        check(
+            change(owner_token, owner_id, False) == 409,
+            "The last superadmin must stay active",
+        )
+        check(
+            change(owner_token, third_id, True) == 200,
+            "Superadmin may change an administrator account",
+        )
+        check(
+            change(owner_token, str(uuid.uuid4()), False) == 404,
+            "Unknown accounts must not report success",
+        )
+    finally:
+        connection.close()
+
+
+def verify_public_queue_limits(base, platform_base, destination) -> None:
+    """Made-up anonymous queries must not fill the shared computation queue."""
+
+    def read(index, server=base, address=None):
+        return request(
+            server,
+            f"/api/v1/pipeline/matches?limit=1&made_up={index}",
+            extra_headers={"X-Forwarded-For": address} if address else None,
+        )
+
+    def jobs() -> int:
+        with connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM published.gateway_jobs WHERE request::text LIKE '%made_up%'"
+            )
+            return cursor.fetchone()[0]
+
+    connection = psycopg2.connect(destination)
+    try:
+        with connection, connection.cursor() as cursor:
+            cursor.execute("DELETE FROM published.gateway_jobs")
+            cursor.execute("DELETE FROM request_rate_limits")
+        results = [read(index) for index in range(35)]
+        check(
+            [status for status, _ in results] == [202] * 30 + [429] * 5,
+            f"One address must start at most 30: {[s for s, _ in results]}",
+        )
+        check(
+            results[-1][1]["error"]["code"] == "PUBLIC_COMPUTATION_LIMIT",
+            "The limit must be explicit",
+        )
+        check(jobs() == 30, "Rejected requests must not leave queued jobs")
+        check(read(0)[0] == 202, "Polling queued work must stay free")
+        check(
+            read("header", address="192.0.2.10")[0] == 429,
+            "A forwarded address must be ignored without a trusted ingress",
+        )
+        check(
+            read("a", platform_base, "192.0.2.10")[0] == 202,
+            "Visitors behind the platform ingress must have separate limits",
+        )
+        with connection, connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO request_rate_limits SELECT repeat('0',64),1,NOW()-INTERVAL '2 days'"
+            )
+        check(read("b", platform_base, "192.0.2.11")[0] == 202, "New visitor")
+        with connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM request_rate_limits WHERE key_hash=repeat('0',64)"
+            )
+            check(cursor.fetchone()[0] == 0, "Expired counters must be pruned")
+    finally:
+        connection.close()
+
+
 def main() -> int:
     source = os.getenv("SESSION_TEST_DATABASE_URL") or dotenv_values(
         ROOT / "pipeline/.env"
@@ -353,7 +536,7 @@ def main() -> int:
                     cursor.execute(
                         "DROP TRIGGER test_reject_session ON auth_sessions; DROP FUNCTION test_reject_session()"
                     )
-                retry_status, _ = request(
+                retry_status, recovered = request(
                     restarted, "/api/v1/auth/register", method="POST", data=new_account
                 )
                 check(
@@ -425,6 +608,14 @@ def main() -> int:
                 == 423,
                 "Locked account must reject even a correct password",
             )
+            verify_account_protection(
+                restarted, destination, credentials, new_account, recovered["token"]
+            )
+            verify_public_queue_limits(
+                restarted,
+                start(binary, {**environment, "VERCEL": "1"}, log, processes)[0],
+                destination,
+            )
             print(
                 json.dumps(
                     {
@@ -439,6 +630,10 @@ def main() -> int:
                         "registration_rollback_verified": True,
                         "registration_retry": 201,
                         "concurrent_lock_threshold_verified": True,
+                        "lockout_keeps_sessions": True,
+                        "password_change_ends_other_sessions": True,
+                        "administrator_rank_enforced": True,
+                        "public_queue_limited_per_address": True,
                         "published_ai_picks_http_python_parity": True,
                         "published_ai_picks_pagination_freshness_and_withdrawal": True,
                         "published_rag_provenance_pagination_history_and_withdrawal": True,

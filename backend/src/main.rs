@@ -111,6 +111,10 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
     }
 
     info!("Database startup checks completed successfully");
+    info!(
+        vercel_ingress = utils::behind_vercel(),
+        "Client address source selected"
+    );
 
     // Initialize rate limiters
     let rate_limiters = web::Data::new(rates::RateLimiters::new(&config));

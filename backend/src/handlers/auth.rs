@@ -240,9 +240,13 @@ pub async fn login(
             .map_err(|_| AppError::Configuration("Invalid account lock duration".into()))?;
         // The threshold is evaluated against the locked database row, not the
         // stale user snapshot read before another instance's password check.
+        // Counting restarts once a lock has expired.
         sqlx::query(
-            "UPDATE users SET failed_login_attempts=failed_login_attempts+1,
-            locked_until=CASE WHEN failed_login_attempts+1 >= $2
+            "UPDATE users SET
+            failed_login_attempts=CASE WHEN locked_until<=NOW() THEN 1
+                ELSE failed_login_attempts+1 END,
+            locked_until=CASE WHEN locked_until<=NOW() AND $2>1 THEN NULL
+                WHEN locked_until<=NOW() OR failed_login_attempts+1 >= $2
                 THEN NOW()+($3 * INTERVAL '1 minute') ELSE locked_until END,
             updated_at=NOW() WHERE id=$1",
         )
@@ -259,9 +263,10 @@ pub async fn login(
     let mut transaction = pool.begin().await?;
     let updated = sqlx::query(
         "UPDATE users SET failed_login_attempts = 0, login_count = login_count + 1, last_login = NOW(), updated_at = NOW()
-         WHERE id = $1 AND is_active AND (locked_until IS NULL OR locked_until<=NOW())"
+         WHERE id = $1 AND is_active AND password_hash = $2 AND (locked_until IS NULL OR locked_until<=NOW())"
     )
     .bind(user.id)
+    .bind(&user.password_hash)
     .execute(&mut *transaction)
     .await
     .map_err(|e| {

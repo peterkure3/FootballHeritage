@@ -269,7 +269,7 @@ def run_one(remote, stream, executor=execute, *, raise_errors=False):
             envelope = {**envelope, "admin_id": str(job["owner_id"])}
             with remote, remote.cursor() as cursor:
                 cursor.execute(
-                    "SELECT 1 FROM users WHERE id=%s AND is_active AND role IN ('admin','superadmin') AND (locked_until IS NULL OR locked_until<NOW())",
+                    "SELECT 1 FROM users WHERE id=%s AND is_active AND role IN ('admin','superadmin')",
                     (job["owner_id"],),
                 )
                 if not cursor.fetchone():

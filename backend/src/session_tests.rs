@@ -223,15 +223,9 @@ async fn durable_sessions_survive_independent_instances_and_revocation() {
         .execute(&first_pool)
         .await
         .unwrap();
-    assert!(matches!(
-        second.validate_request_token(&third).await,
-        Err(AppError::SessionExpired)
-    ));
-    sqlx::query("UPDATE users SET locked_until=NULL")
-        .execute(&first_pool)
-        .await
-        .unwrap();
+    // Anyone can lock sign-in by guessing passwords; that must not end sessions.
     assert!(second.validate_request_token(&third).await.is_ok());
+    check_selective_revocation(&first_pool, &second, &account, &third).await;
     sqlx::query("UPDATE auth_sessions SET created_at=NOW()-INTERVAL '2 days',expires_at=NOW()-INTERVAL '1 day' WHERE session_id='session-three'")
         .execute(&first_pool).await.unwrap();
     assert!(matches!(
@@ -249,6 +243,19 @@ async fn durable_sessions_survive_independent_instances_and_revocation() {
     if let Err(failure) = outcome {
         std::panic::resume_unwind(failure);
     }
+}
+
+async fn check_selective_revocation(pool: &PgPool, auth: &AuthService, account: &User, kept: &str) {
+    auth.create_persistent_session(account, "session-five", "127.0.0.1", "test")
+        .await
+        .unwrap();
+    let ended = auth.generate_token(account, "session-five").unwrap();
+    assert!(auth.validate_request_token(&ended).await.is_ok());
+    crate::sessions::revoke_all(pool, account.id, Some("session-three"))
+        .await
+        .unwrap();
+    assert!(auth.validate_request_token(&ended).await.is_err());
+    assert!(auth.validate_request_token(kept).await.is_ok());
 }
 
 fn first_user_token(auth: &AuthService, session: &str) -> String {

@@ -151,6 +151,8 @@ impl UserRateLimiter {
     }
 }
 
+const MAX_TRACKED_IPS: usize = 10_000;
+
 /// IP-based rate limiter for preventing abuse from specific IPs
 pub struct IpRateLimiter {
     ip_limiters: DashMap<
@@ -180,13 +182,15 @@ impl IpRateLimiter {
 
     /// Check if a request is allowed from a specific IP
     pub fn check(&self, ip_address: &str) -> AppResult<()> {
-        let limiter = self
-            .ip_limiters
-            .entry(ip_address.to_string())
-            .or_insert_with(|| {
-                let quota = request_quota(self.max_requests, self.window_seconds);
-                Arc::new(GovernorRateLimiter::direct(quota))
-            });
+        let key = crate::utils::rate_limit_key(ip_address);
+        // Bound memory: many distinct clients reset the windows, never grow the map.
+        if self.ip_limiters.len() >= MAX_TRACKED_IPS && !self.ip_limiters.contains_key(&key) {
+            self.ip_limiters.clear();
+        }
+        let limiter = self.ip_limiters.entry(key).or_insert_with(|| {
+            let quota = request_quota(self.max_requests, self.window_seconds);
+            Arc::new(GovernorRateLimiter::direct(quota))
+        });
 
         match limiter.check() {
             Ok(_) => Ok(()),
@@ -389,6 +393,15 @@ mod tests {
         // User 2 should have independent quota
         assert!(limiter.check(user2).is_ok());
         assert!(limiter.check(user2).is_ok());
+    }
+
+    #[test]
+    fn tracked_addresses_stay_bounded() {
+        let limiter = IpRateLimiter::new(RateLimitType::Login, 2, 60);
+        for index in 0..=MAX_TRACKED_IPS {
+            assert!(limiter.check(&format!("client-{index}")).is_ok());
+        }
+        assert!(limiter.tracked_ips_count() <= MAX_TRACKED_IPS);
     }
 
     #[test]
