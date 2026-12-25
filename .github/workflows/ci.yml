@@ -45,26 +45,6 @@ jobs:
       - name: Build
         run: npm run build
 
-  chatbot:
-    name: Chatbot (Node)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: chatbot
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: chatbot/package-lock.json
-      - name: Install
-        run: npm ci
-      - name: Syntax check
-        run: node --check index.js && for f in flows/*.js services/*.js; do node --check "$f"; done
-      - name: Private ingress and database TLS tests
-        run: node --test tests/*.test.js
-
   pipeline:
     name: Pipeline (Python)
     runs-on: ubuntu-latest

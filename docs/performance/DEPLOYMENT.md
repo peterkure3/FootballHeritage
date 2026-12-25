@@ -33,7 +33,7 @@ manifests remain unchanged.
 | `FH_INCREMENTAL_TRANSFORM` | Default off. Set true on the existing locked daily runner to skip only identical verified file transformation. Remove/disable to recompute. |
 | `JWT_SECRET`, `ENCRYPTION_KEY`, `ALLOWED_ORIGINS` | Existing validation retained. Same JWT secret across instances for stable rate-key hashes. Never rotate encryption key as an optimization. |
 | `VITE_API_URL` | HTTPS Rust API origin/base; no backend secrets in any VITE variable. Build-time value requires rebuild. |
-| `RAG_DATABASE_URL`, `CHATBOT_SERVICE_URL` | Legacy/development paths still referenced; not removed. Production published reads use existing application DB. |
+| `RAG_DATABASE_URL` | Legacy/development paths still referenced; not removed. Production published reads use existing application DB. |
 
 Ordinary pooler traffic cannot safely assume session-level SET options persist
 between transactions. Existing published-read transactions have statement timeouts;

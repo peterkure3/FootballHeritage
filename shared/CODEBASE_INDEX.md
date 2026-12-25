@@ -578,7 +578,7 @@ A comprehensive full-stack sports betting platform with AI-powered betting advic
 | **Backend** | Rust (Actix-web 4.4, Tokio, SQLx 0.7, rustls, Argon2, AES-256-GCM) |
 | **Frontend** | React 19.1, Vite 7, TailwindCSS 4, Zustand 5, TanStack Query 5, Zod 4, React Router 7 |
 | **ML Pipeline** | Python 3, FastAPI, SQLAlchemy, XGBoost/LightGBM stacking ensemble, PostgreSQL |
-| **Chatbot** | Node.js/Express, Genkit + Google Gemini, ioredis, pg (RAG over pgvector) |
+| **Chat** | Rust RAG agent (`backend/src/rag.rs`), optional Gemini |
 | **Database** | PostgreSQL 14+ (2 databases: football_betting + football_heritage) |
 
 ## Project Structure & Size
@@ -601,7 +601,6 @@ FootballHeritage/
 │   ├── etl/                   # 31 modules (fetch/ingest/transform/load, elo, devig, backtesting)
 │   ├── models/                # train_model_v2/predict_v2 (calibrated stacking ensemble), evaluate
 │   ├── api/                   # FastAPI — routes.py aggregates api/routers/* domain modules
-├── chatbot/                   # Express + Genkit RAG service (JWT-validated, Redis-cached)
 └── scripts/                   # DB backup/restore utilities
 ```
 
@@ -611,7 +610,7 @@ FootballHeritage/
 
 **ML Predictions:** fetch_raw_data → transform (Parquet) → load_to_db → train_model_v2 (calibrated stacking ensemble, val 56.8%) → predict_v2 → sync_to_backend. Scheduled via run_daily_fetch_with_sync.bat / run_weekly_retrain.bat (Windows Task Scheduler).
 
-**Chatbot:** Frontend → Rust backend (JWT proxy) → Node.js chatbot → intent routing → Redis cache → PostgreSQL hybrid retrieval → Gemini → response. Note: `pipeline/api/routes.py` also contains a separate hand-rolled `/smart-assistant` intent router that overlaps with this.
+**Chat:** Frontend → Rust backend → in-process RAG agent → published PostgreSQL evidence → optional Gemini. The Node `chatbot/` app was removed 2026-12-25.
 
 ## Security
 
@@ -1048,9 +1047,8 @@ and scoped `auth.css`, with existing hooks/schemas/age confirmation unchanged.
   `stages/03-build/output/bookmaker-grid-20261011.md`.
 
 1. Install prerequisites: Rust 1.70+, Node.js 18+, PostgreSQL 14+, Redis 7+, Python 3.10+
-2. Configure `.env` files in backend/, frontend/, pipeline/, chatbot/
+2. Configure `.env` files in backend/, frontend/, pipeline/
 3. Start backend — sqlx::migrate! runs automatically; install all deps, start services
-4. Initialize RAG embeddings via chatbot/sync-embeddings.js
 5. Schedule run_daily_fetch_with_sync.bat (daily) + run_weekly_retrain.bat (weekly) in Windows Task Scheduler
 
 ## Supplied bookmaker feeds — 2026-10-14

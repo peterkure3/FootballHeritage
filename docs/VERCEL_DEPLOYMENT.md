@@ -24,7 +24,6 @@ For the multi-binary Rust build error, see [Rust binary selection and runtime bl
 | Actix API | `backend/` | Persistent container: `docker build -t footballheritage-api:<commit> backend`; listen on `0.0.0.0:$PORT`; managed HTTPS ingress |
 | Python API | `pipeline/` | Private persistent service: `python -m uvicorn api.main:app --host 0.0.0.0 --port 5555`; provision dependencies/model artifacts separately |
 | ETL, training, paper trials, Pegasus sync | `pipeline/`, `scripts/` | Existing persistent worker/systemd/Windows Task Scheduler infrastructure; durable data/model storage |
-| Legacy chatbot | `chatbot/` | Private Node service, `npm ci --omit=dev`, `npm start`; optional if all clients use Rust RAG |
 | PostgreSQL / Redis | External managed services | Separate application and pipeline credentials/databases; private network/TLS, backups and connection budgets |
 
 The admin UI is a route within the existing frontend, not another build. If a separate admin domain is desired, attach it to this same Vercel project and include it in the API origin allowlist. Do not invent a second root directory or duplicate the admin application.
@@ -37,7 +36,7 @@ Vercel documents [Rust Functions](https://vercel.com/docs/functions/runtimes/rus
 
 ## Environment configuration
 
-Copy secret-free `.env.production.example` templates into your hosting provider's environment settings, not into git. `frontend/.env.example`, `backend/.env.example`, `pipeline/.env.example`, `chatbot/.env.example` remain development references. Browser build variables are public.
+Copy secret-free `.env.production.example` templates into your hosting provider's environment settings, not into git. `frontend/.env.example`, `backend/.env.example`, `pipeline/.env.example` remain development references. Browser build variables are public.
 
 | Environment | Required settings |
 |---|---|
@@ -47,7 +46,6 @@ Copy secret-free `.env.production.example` templates into your hosting provider'
 | Rust data sources | RAG, AI Picks and gateway use `DATABASE_URL` and an approved `PUBLICATION_STREAM_ID`. Python/Node service URLs and the legacy RAG database URL are development-only. `RAG_CHAT_MODE=grounded` or configured Gemini key/model. Provision the separate outbound gateway worker, additive schema and scoped grants before rollout; see `durable-gateway.md`. Deploy the frontend polling helper before switching the backend to pending-response contracts. |
 | Python | `APP_ENV=production`, same internal token, its own `DATABASE_URL` and read-only `HERITAGE_DATABASE_URL` with TLS options; `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `PGSSLMODE=require` for legacy collectors; provider keys `FOOTBALL_DATA_ORG_API_KEY`, `THE_ODDS_API_KEY`, `CFBD_API_KEY`, `BALLDONTLIE_API_KEY` |
 | Observability | `RUST_LOG=info`, `METRICS_ENABLED`, worker `LOG_LEVEL`; protect `/metrics` at ingress and route logs to your provider's private log sink |
-| Legacy optional Node chatbot | `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `CHATBOT_INTERNAL_TOKEN` (at least 32 bytes, shared only with Rust), `GEMINI_API_KEY`, `ALLOWED_ORIGINS`; private ingress, optional Redis per existing service configuration |
 
 `VITE_PIPELINE_API_URL` is obsolete: browser Python requests derive `/pipeline` from the normalized Rust API URL and forward the user bearer token. Both `https://api.example.com` and `https://api.example.com/api/v1` normalize to exactly one `/api/v1`. Never put provider keys/internal tokens/database passwords in `VITE_*`. The production validator rejects localhost and secret-like public variables. Keep `ALLOW_DEMO_WALLET_FUNDING=false`: no real payment integration is implemented.
 

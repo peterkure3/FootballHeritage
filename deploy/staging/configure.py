@@ -9,7 +9,7 @@ destination = ROOT / ".staging" / "secrets.env"
 destination.parent.mkdir(exist_ok=True)
 keys = (
     "DB_PASSWORD", "API_PASSWORD", "PIPELINE_PASSWORD", "READONLY_PASSWORD",
-    "JWT_SECRET", "PIPELINE_TOKEN", "CHATBOT_TOKEN", "ADMIN_PASSWORD",
+    "JWT_SECRET", "PIPELINE_TOKEN", "ADMIN_PASSWORD",
 )
 if destination.exists():
     print("Existing local staging configuration retained; no credentials changed.")

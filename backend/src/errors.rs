@@ -308,12 +308,6 @@ pub enum ApiError {
 
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
-
-    #[error("Internal server error: {0}")]
-    InternalServerError(String),
-
-    #[error("Service unavailable: {0}")]
-    ServiceUnavailable(String),
 }
 
 impl ResponseError for ApiError {
@@ -323,8 +317,6 @@ impl ResponseError for ApiError {
             "error": match self {
                 ApiError::BadRequest(_) => "BAD_REQUEST",
                 ApiError::Unauthorized(_) => "UNAUTHORIZED",
-                ApiError::InternalServerError(_) => "INTERNAL_SERVER_ERROR",
-                ApiError::ServiceUnavailable(_) => "SERVICE_UNAVAILABLE",
             },
             "message": self.to_string(),
         });
@@ -336,8 +328,6 @@ impl ResponseError for ApiError {
         match self {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            ApiError::InternalServerError(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            ApiError::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }

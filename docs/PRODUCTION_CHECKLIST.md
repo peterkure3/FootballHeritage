@@ -21,7 +21,6 @@ Phase 2 verified an isolated **native local** environment on `release/staging-20
 - [ ] Verify `/health`, `/ready`, restricted `/metrics`, safe errors, rate limits and observability under actual hosted networking.
 - [ ] Run Rust tests with disposable PostgreSQL, frontend lint/typecheck/build/browser tests, Python gateway and existing pipeline suites; record baseline failures honestly.
 - [ ] Run dependency/security scans and resolve critical/high findings. Repository-wide Fallow is not currently green.
-- [ ] Keep the optional legacy Node service undeployed until its npm audit findings are remediated; initial install reported five critical vulnerabilities. The active Rust RAG chatbot does not require it.
 - [ ] Verify Vercel SPA deep links, immutable hashed assets, CSP, production API URL validation and no source/server credentials in bundle output.
 - [ ] Complete the Rust image build, container binding/readiness/graceful shutdown and hosted runtime smoke tests; local BuildKit compiler execution still fails after daemon recovery.
 - [ ] Configure required CI/deployment checks, protected production branch and manual release approval. Record rollback image/deployment IDs and an operator.
