@@ -171,8 +171,13 @@ pub async fn identity(
         .sub
         .parse::<Uuid>()
         .map_err(|_| FeatureError::Unauthorized)?;
-    let role = sqlx::query_scalar::<_, String>("SELECT COALESCE(role,'user') FROM users WHERE id=$1 AND is_active AND (locked_until IS NULL OR locked_until<=NOW())")
-        .bind(id).fetch_optional(pool).await?.ok_or(FeatureError::Unauthorized)?;
+    let role = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(role,'user') FROM users WHERE id=$1 AND is_active",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(FeatureError::Unauthorized)?;
     Ok((Some(id), role))
 }
 pub async fn administrator(req: &HttpRequest, pool: &PgPool) -> Result<Uuid, FeatureError> {

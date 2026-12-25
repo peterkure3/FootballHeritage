@@ -409,7 +409,7 @@ pub async fn get_user_details(
  * PUT /api/v1/admin/users/:id/status
  *
  * Suspend or activate a user account
- * Requires: admin or superadmin role
+ * Requires: admin role, or superadmin when the account is an administrator
  */
 pub async fn update_user_status(
     pool: web::Data<PgPool>,
@@ -427,48 +427,21 @@ pub async fn update_user_status(
     };
 
     let user_id = user_id.into_inner();
-
-    // Update user status
-    let result = sqlx::query!(
-        "UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2",
-        body.is_active,
-        user_id
+    let active = body.is_active;
+    match change_account(
+        pool.get_ref(),
+        &admin_claims.sub,
+        user_id,
+        AccountChange::Active(active),
+        serde_json::json!({ "reason": body.reason }),
     )
-    .execute(pool.get_ref())
-    .await;
-
-    match result {
-        Ok(_) => {
-            // Log admin action
-            let action = if body.is_active {
-                "activate_user"
-            } else {
-                "suspend_user"
-            };
-
-            log_admin_action(
-                pool.get_ref(),
-                admin_claims.sub.parse().unwrap(),
-                action,
-                Some("user"),
-                Some(user_id),
-                Some(serde_json::json!({
-                    "reason": body.reason
-                })),
-            )
-            .await;
-
-            HttpResponse::Ok().json(serde_json::json!({
-                "success": true,
-                "message": format!("User {} successfully", if body.is_active { "activated" } else { "suspended" })
-            }))
-        }
-        Err(e) => {
-            eprintln!("Error updating user status: {}", e);
-            HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "Failed to update user status"
-            }))
-        }
+    .await
+    {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({
+            "success": true,
+            "message": format!("User {} successfully", if active { "activated" } else { "suspended" })
+        })),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -476,7 +449,7 @@ pub async fn update_user_status(
  * PUT /api/v1/admin/users/:id/verify
  *
  * Verify a user account
- * Requires: admin or superadmin role
+ * Requires: admin role, or superadmin when the account is an administrator
  */
 pub async fn verify_user(
     pool: web::Data<PgPool>,
@@ -492,44 +465,144 @@ pub async fn verify_user(
         }
     };
 
-    let user_id = user_id.into_inner();
-
-    let result = sqlx::query!(
-        "UPDATE users SET is_verified = true, updated_at = NOW() WHERE id = $1",
-        user_id
+    match change_account(
+        pool.get_ref(),
+        &admin_claims.sub,
+        user_id.into_inner(),
+        AccountChange::Verified,
+        serde_json::Value::Null,
     )
-    .execute(pool.get_ref())
-    .await;
-
-    match result {
-        Ok(_) => {
-            log_admin_action(
-                pool.get_ref(),
-                admin_claims.sub.parse().unwrap(),
-                "verify_user",
-                Some("user"),
-                Some(user_id),
-                None,
-            )
-            .await;
-
-            HttpResponse::Ok().json(serde_json::json!({
-                "success": true,
-                "message": "User verified successfully"
-            }))
-        }
-        Err(e) => {
-            eprintln!("Error verifying user: {}", e);
-            HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "Failed to verify user"
-            }))
-        }
+    .await
+    {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({
+            "success": true,
+            "message": "User verified successfully"
+        })),
+        Err(error) => error.into_response(),
     }
 }
 
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
+
+#[derive(Clone, Copy)]
+enum AccountChange {
+    Active(bool),
+    Verified,
+}
+
+#[derive(Debug)]
+enum AccountError {
+    Forbidden,
+    NotFound,
+    LastSuperadmin,
+    Storage,
+}
+
+impl From<sqlx::Error> for AccountError {
+    fn from(error: sqlx::Error) -> Self {
+        // protect_last_superadmin() raises P0001 for this table.
+        if error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .is_some_and(|code| code == "P0001")
+        {
+            return Self::LastSuperadmin;
+        }
+        tracing::error!(%error, "Account change failed");
+        Self::Storage
+    }
+}
+
+impl AccountError {
+    fn into_response(self) -> HttpResponse {
+        let (mut response, message) = match self {
+            Self::Forbidden => (
+                HttpResponse::Forbidden(),
+                "Only a superadmin can change an administrator account",
+            ),
+            Self::NotFound => (HttpResponse::NotFound(), "User not found"),
+            Self::LastSuperadmin => (
+                HttpResponse::Conflict(),
+                "The last active superadmin cannot be suspended",
+            ),
+            Self::Storage => (
+                HttpResponse::InternalServerError(),
+                "Failed to update the account",
+            ),
+        };
+        response.json(serde_json::json!({ "error": message }))
+    }
+}
+
+/// Apply one audited account change. Ranks are read under lock, not from the token,
+/// so a demoted administrator cannot finish a request already in flight.
+async fn change_account(
+    pool: &PgPool,
+    actor: &str,
+    target: Uuid,
+    change: AccountChange,
+    details: serde_json::Value,
+) -> Result<(), AccountError> {
+    let actor: Uuid = actor.parse().map_err(|_| AccountError::Forbidden)?;
+    let mut transaction = pool.begin().await?;
+    let accounts: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id,COALESCE(role,'user'),COALESCE(is_active,FALSE) FROM users \
+         WHERE id=ANY($1) ORDER BY id FOR UPDATE",
+    )
+    .bind(vec![actor, target])
+    .fetch_all(&mut *transaction)
+    .await?;
+    let find = |id: Uuid| accounts.iter().find(|account| account.0 == id);
+    let actor_role = find(actor)
+        .filter(|account| account.2)
+        .map(|account| account.1.as_str());
+    if !matches!(actor_role, Some("admin" | "superadmin")) {
+        return Err(AccountError::Forbidden);
+    }
+    let target_role = find(target).ok_or(AccountError::NotFound)?.1.as_str();
+    if target_role != "user" && actor_role != Some("superadmin") {
+        return Err(AccountError::Forbidden);
+    }
+    let action = match change {
+        AccountChange::Active(active) => {
+            sqlx::query("UPDATE users SET is_active=$1,updated_at=NOW() WHERE id=$2")
+                .bind(active)
+                .bind(target)
+                .execute(&mut *transaction)
+                .await?;
+            if active {
+                "activate_user"
+            } else {
+                // Reactivation must not bring old sessions back.
+                crate::sessions::revoke_all(&mut *transaction, target, None)
+                    .await
+                    .map_err(|_| AccountError::Storage)?;
+                "suspend_user"
+            }
+        }
+        AccountChange::Verified => {
+            sqlx::query("UPDATE users SET is_verified=TRUE,updated_at=NOW() WHERE id=$1")
+                .bind(target)
+                .execute(&mut *transaction)
+                .await?;
+            "verify_user"
+        }
+    };
+    sqlx::query(
+        "INSERT INTO admin_logs(admin_id,action,target_type,target_id,details) \
+         VALUES($1,$2,'user',$3,$4)",
+    )
+    .bind(actor)
+    .bind(action)
+    .bind(target)
+    .bind(details)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
 
 async fn log_admin_action(
     pool: &PgPool,

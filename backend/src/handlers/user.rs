@@ -1,8 +1,6 @@
 use crate::errors::{AppError, AppResult};
 use crate::models::Claims;
 use actix_web::{web, HttpMessage, HttpRequest, HttpResponse};
-use argon2::password_hash::{rand_core::OsRng, SaltString};
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -235,42 +233,31 @@ pub async fn change_password(
             AppError::Database(e)
         })?;
 
-    // Verify current password
-    let parsed_hash = PasswordHash::new(&current_hash).map_err(|e| {
-        error!("Failed to parse password hash: {}", e);
-        AppError::Internal("Authentication error".to_string())
-    })?;
-
-    let argon2 = Argon2::default();
-    if argon2
-        .verify_password(body.current_password.as_bytes(), &parsed_hash)
-        .is_err()
-    {
+    if !crate::password_work::verify(body.current_password.clone(), current_hash.clone()).await? {
         return Err(AppError::Authentication(
             "Current password is incorrect".to_string(),
         ));
     }
+    let new_hash = crate::password_work::hash(body.new_password.clone()).await?;
 
-    // Hash new password
-    let salt = SaltString::generate(&mut OsRng);
-    let new_hash = argon2
-        .hash_password(body.new_password.as_bytes(), &salt)
-        .map_err(|e| {
-            error!("Failed to hash password: {}", e);
-            AppError::Internal("Failed to update password".to_string())
-        })?
-        .to_string();
-
-    // Update password
-    sqlx::query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2")
-        .bind(&new_hash)
-        .bind(user_id)
-        .execute(pool.as_ref())
-        .await
-        .map_err(|e| {
-            error!("Failed to update password: {}", e);
-            AppError::Database(e)
-        })?;
+    // The old hash guards against a concurrent change; sessions opened with the
+    // old password end in the same transaction.
+    let mut transaction = pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND password_hash = $3",
+    )
+    .bind(&new_hash)
+    .bind(user_id)
+    .bind(&current_hash)
+    .execute(&mut *transaction)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(AppError::Authentication(
+            "Password was changed elsewhere. Sign in again.".to_string(),
+        ));
+    }
+    crate::sessions::revoke_all(&mut *transaction, user_id, Some(&claims.session_id)).await?;
+    transaction.commit().await?;
 
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "message": "Password changed successfully"

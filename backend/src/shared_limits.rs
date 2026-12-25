@@ -37,9 +37,7 @@ pub async fn enforce(
     if !enabled() {
         return Ok(());
     }
-    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, config.jwt_secret.as_bytes());
-    let key =
-        hex::encode(ring::hmac::sign(&key, format!("{operation}:{subject}").as_bytes()).as_ref());
+    let key = hashed_key(config, operation, subject);
     match tokio::time::timeout(
         std::time::Duration::from_secs(2),
         acquire(pool, &key, i64::from(limit), window_seconds),
@@ -54,14 +52,38 @@ pub async fn enforce(
     }
 }
 
-async fn acquire(pool: &PgPool, key: &str, limit: i64, window: i32) -> Result<bool, sqlx::Error> {
+/// Counters are stored under a keyed hash, never a raw address or account.
+pub fn hashed_key(config: &AppConfig, operation: &str, subject: &str) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, config.jwt_secret.as_bytes());
+    hex::encode(ring::hmac::sign(&key, format!("{operation}:{subject}").as_bytes()).as_ref())
+}
+
+/// Remove a few long-expired counters so the table cannot grow without bound.
+pub async fn prune(connection: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM request_rate_limits WHERE key_hash IN (SELECT key_hash \
+         FROM request_rate_limits WHERE expires_at<NOW()-INTERVAL '1 day' \
+         ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)",
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Count one use of a fixed window; false means the limit was already reached.
+pub async fn acquire<'e, E: sqlx::Executor<'e, Database = sqlx::Postgres>>(
+    executor: E,
+    key: &str,
+    limit: i64,
+    window: i32,
+) -> Result<bool, sqlx::Error> {
     let value: Option<i32> = sqlx::query_scalar(
         "INSERT INTO request_rate_limits(key_hash,hits,expires_at) VALUES($1,1,NOW()+($3 * INTERVAL '1 second')) \
         ON CONFLICT(key_hash) DO UPDATE SET \
         hits=CASE WHEN request_rate_limits.expires_at<=NOW() THEN 1 ELSE request_rate_limits.hits+1 END, \
         expires_at=CASE WHEN request_rate_limits.expires_at<=NOW() THEN EXCLUDED.expires_at ELSE request_rate_limits.expires_at END \
         WHERE request_rate_limits.expires_at<=NOW() OR request_rate_limits.hits<$2 RETURNING hits")
-        .bind(key).bind(limit).bind(window).fetch_optional(pool).await?;
+        .bind(key).bind(limit).bind(window).fetch_optional(executor).await?;
     Ok(value.is_some())
 }
 

@@ -37,7 +37,7 @@ def verify(destination, stream, executor, check):
                 "GRANT SELECT ON published.sources,published.gateway_jobs TO {}",
                 "GRANT INSERT ON published.gateway_jobs TO {}",
                 "GRANT UPDATE(state,attempts,lease_token,lease_until,response,response_status,generated_at,fresh_until,created_at) ON published.gateway_jobs TO {}",
-                "GRANT SELECT(id,role,is_active,locked_until) ON users TO {}",
+                "GRANT SELECT(id,role,is_active) ON users TO {}",
             ):
                 cursor.execute(sql.SQL(statement).format(sql.Identifier(role_name)))
             cursor.execute(

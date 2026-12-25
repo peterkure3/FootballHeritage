@@ -59,12 +59,19 @@ mod settled_tests {
     #[test]
     fn full_queue_allows_polling_but_not_expired_snapshot_requeues() {
         for state in [None, Some("completed"), Some("failed")] {
-            assert!(super::queue_is_full(128, state));
-            assert!(!super::queue_is_full(127, state));
+            assert!(super::queue_is_full(128, state, false));
+            assert!(!super::queue_is_full(127, state, false));
         }
         for state in [Some("queued"), Some("running")] {
-            assert!(!super::queue_is_full(128, state));
+            assert!(!super::queue_is_full(128, state, false));
+            assert!(!super::queue_is_full(128, state, true));
         }
+    }
+    #[test]
+    fn anonymous_reads_cannot_take_places_reserved_for_signed_in_work() {
+        assert!(!super::queue_is_full(95, None, true));
+        assert!(super::queue_is_full(96, None, true));
+        assert!(!super::queue_is_full(96, None, false));
     }
     #[test]
     fn cached_manifest_preserves_every_exact_contract_and_parameter_precedence() {
@@ -246,6 +253,15 @@ pub async fn serve_path(
             .map_err(|_| FeatureError::Invalid)?
             .as_slice(),
     ));
+    let config = req
+        .app_data::<web::Data<crate::config::AppConfig>>()
+        .ok_or(FeatureError::Invalid)?;
+    let client = crate::utils::rate_limit_key(&crate::utils::extract_ip_address(&req));
+    let allowances = PUBLIC_COMPUTATIONS.map(|(name, limit, window)| Allowance {
+        key: crate::shared_limits::hashed_key(config, name, &client),
+        limit,
+        window,
+    });
     let Some(stream) = std::env::var("PUBLICATION_STREAM_ID")
         .ok()
         .and_then(|v| v.parse::<Uuid>().ok())
@@ -254,7 +270,18 @@ pub async fn serve_path(
     };
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(8),
-        resolve(&pool, stream, owner, nonce, &key, &envelope, side_effect),
+        resolve(
+            &pool,
+            stream,
+            Requester {
+                owner,
+                nonce,
+                allowances: &allowances,
+            },
+            &key,
+            &envelope,
+            side_effect,
+        ),
     )
     .await;
     match result {
@@ -271,15 +298,38 @@ pub async fn serve_path(
     }
 }
 
+/// New computations one address may start through public reads: name, limit, seconds.
+/// Published answers and polling are free; only queueing work is counted.
+const PUBLIC_COMPUTATIONS: [(&str, i64, i32); 2] = [
+    ("public-computation-minute", 30, 60),
+    ("public-computation-hour", 300, 3600),
+];
+
+struct Allowance {
+    key: String,
+    limit: i64,
+    window: i32,
+}
+
+struct Requester<'a> {
+    owner: Option<Uuid>,
+    nonce: Option<Uuid>,
+    allowances: &'a [Allowance],
+}
+
 async fn resolve(
     pool: &PgPool,
     stream: Uuid,
-    owner: Option<Uuid>,
-    nonce: Option<Uuid>,
+    requester: Requester<'_>,
     key: &str,
     envelope: &Value,
     side_effect: bool,
 ) -> Result<HttpResponse, sqlx::Error> {
+    let Requester {
+        owner,
+        nonce,
+        allowances,
+    } = requester;
     // A completed response needs one approved-source read, not a queue lock or
     // enqueue transaction. Keep cache hits independent across API instances.
     let cached: Option<Job> = sqlx::query_as("SELECT j.id,j.state,j.response_status,j.response,j.generated_at,j.fresh_until FROM published.gateway_jobs j JOIN published.sources s USING(stream_id) WHERE j.stream_id=$1 AND j.request_key=$2 AND s.enabled AND j.state='completed' AND ($3 OR j.fresh_until>NOW())")
@@ -324,7 +374,7 @@ async fn resolve(
     .bind(key)
     .fetch_optional(&mut *tx)
     .await?;
-    if queue_is_full(active, existing.as_deref()) {
+    if queue_is_full(active, existing.as_deref(), nonce.is_none()) {
         return Ok(HttpResponse::TooManyRequests()
             .insert_header(("Retry-After", "5"))
             .json(json!({"error":{"code":"COMPUTATION_QUEUE_FULL"}})));
@@ -337,13 +387,33 @@ async fn resolve(
                 .json(json!({"error":{"code":"USER_COMPUTATION_QUEUE_FULL"}})));
         }
     }
-    sqlx::query("INSERT INTO published.gateway_jobs(stream_id,request_key,id,owner_id,request_nonce,request,side_effect) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING")
-        .bind(stream).bind(key).bind(Uuid::new_v4()).bind(owner).bind(nonce).bind(envelope).bind(side_effect).execute(&mut *tx).await?;
+    let inserted = sqlx::query("INSERT INTO published.gateway_jobs(stream_id,request_key,id,owner_id,request_nonce,request,side_effect) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING")
+        .bind(stream).bind(key).bind(Uuid::new_v4()).bind(owner).bind(nonce).bind(envelope).bind(side_effect).execute(&mut *tx).await?.rows_affected();
     // Reuse public GET snapshots until their explicit freshness deadline. Private
     // idempotency responses are immutable; a new operation must use a new UUID.
     if nonce.is_none() {
-        sqlx::query("UPDATE published.gateway_jobs SET state='queued',attempts=0,created_at=NOW() WHERE stream_id=$1 AND request_key=$2 AND ((state='completed' AND fresh_until<NOW()) OR (state='failed' AND created_at<NOW()-INTERVAL '5 minutes'))")
-            .bind(stream).bind(key).execute(&mut *tx).await?;
+        let requeued = sqlx::query("UPDATE published.gateway_jobs SET state='queued',attempts=0,created_at=NOW() WHERE stream_id=$1 AND request_key=$2 AND ((state='completed' AND fresh_until<NOW()) OR (state='failed' AND created_at<NOW()-INTERVAL '5 minutes'))")
+            .bind(stream).bind(key).execute(&mut *tx).await?.rows_affected();
+        if inserted + requeued > 0 {
+            crate::shared_limits::prune(&mut tx).await?;
+            for allowance in allowances {
+                if !crate::shared_limits::acquire(
+                    &mut *tx,
+                    &allowance.key,
+                    allowance.limit,
+                    allowance.window,
+                )
+                .await?
+                {
+                    // Dropping the transaction also withdraws the queued job.
+                    return Ok(HttpResponse::TooManyRequests()
+                        .insert_header(("Retry-After", "60"))
+                        .insert_header(("Cache-Control", "no-store"))
+                        .json(json!({"error":{"code":"PUBLIC_COMPUTATION_LIMIT",
+                            "message":"Too many new views were requested. Try again shortly."}})));
+                }
+            }
+        }
     }
     let job: Job = sqlx::query_as("SELECT id,state,response_status,response,generated_at,fresh_until FROM published.gateway_jobs WHERE stream_id=$1 AND request_key=$2")
         .bind(stream).bind(key).fetch_one(&mut *tx).await?;
@@ -392,8 +462,9 @@ async fn wake_worker() {
     }
 }
 
-fn queue_is_full(active: i64, existing: Option<&str>) -> bool {
-    active >= 128 && !matches!(existing, Some("queued" | "running"))
+/// Anonymous reads stop earlier, keeping places for signed-in and admin work.
+fn queue_is_full(active: i64, existing: Option<&str>, public: bool) -> bool {
+    active >= if public { 96 } else { 128 } && !matches!(existing, Some("queued" | "running"))
 }
 
 fn completed_response(job: Job) -> HttpResponse {

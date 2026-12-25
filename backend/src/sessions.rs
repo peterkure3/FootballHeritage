@@ -27,6 +27,8 @@ pub async fn create<'e, E: sqlx::Executor<'e, Database = sqlx::Postgres>>(
     Ok(())
 }
 
+/// A sign-in lock is triggered by anyone who knows the email address, so it never
+/// ends sessions that already exist. Suspension and revocation do.
 pub async fn validate(pool: &PgPool, claims: &Claims, idle_minutes: u64) -> AppResult<()> {
     let user_id = claims
         .sub
@@ -37,7 +39,7 @@ pub async fn validate(pool: &PgPool, claims: &Claims, idle_minutes: u64) -> AppR
     let session = sqlx::query_scalar::<_, String>(
         "UPDATE auth_sessions s SET last_activity_at=NOW() FROM users u \
          WHERE s.session_id=$1 AND s.user_id=$2 AND u.id=s.user_id \
-         AND u.is_active AND (u.locked_until IS NULL OR u.locked_until<=NOW()) \
+         AND u.is_active \
          AND s.revoked_at IS NULL AND s.expires_at>NOW() \
          AND s.last_activity_at>=NOW()-($3 * INTERVAL '1 minute') RETURNING s.session_id",
     )
@@ -48,6 +50,23 @@ pub async fn validate(pool: &PgPool, claims: &Claims, idle_minutes: u64) -> AppR
     .await?;
     session.ok_or(AppError::SessionExpired)?;
     Ok(())
+}
+
+/// End every live session of an account, optionally keeping the current one.
+pub async fn revoke_all<'e, E: sqlx::Executor<'e, Database = sqlx::Postgres>>(
+    executor: E,
+    user_id: uuid::Uuid,
+    keep: Option<&str>,
+) -> AppResult<u64> {
+    let result = sqlx::query(
+        "UPDATE auth_sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL \
+         AND ($2::text IS NULL OR session_id<>$2)",
+    )
+    .bind(user_id)
+    .bind(keep)
+    .execute(executor)
+    .await?;
+    Ok(result.rows_affected())
 }
 
 pub async fn revoke(pool: &PgPool, claims: &Claims) -> AppResult<()> {
