@@ -340,6 +340,10 @@ def main():
             parser.error("The private gateway environment file does not exist")
         load_dotenv(args.env, override=False)
     stream = str(uuid.UUID(os.environ["SYNC_GATEWAY_STREAM_ID"]))
+    # Metered hosts can refresh default views less often; requests still queue.
+    prewarm_seconds = float(os.getenv("SYNC_PREWARM_SECONDS", "30"))
+    if not prewarm_seconds >= 1:
+        parser.error("SYNC_PREWARM_SECONDS must be at least 1")
     stop = threading.Event()
     for name in ("SIGINT", "SIGTERM"):
         signal.signal(getattr(signal, name), lambda *_: stop.set())
@@ -354,7 +358,7 @@ def main():
                     prewarm_at = 0.0
                 if time.monotonic() >= prewarm_at:
                     prewarm(remote, stream)
-                    prewarm_at = time.monotonic() + 30
+                    prewarm_at = time.monotonic() + prewarm_seconds
                 result = run_one(remote, stream)
                 print(json.dumps(result), flush=True)
                 failures = 0
