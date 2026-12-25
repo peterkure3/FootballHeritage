@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl tini \
 COPY --chown=10001:10001 pipeline/ ./
 COPY _config/bookmakers.json /app/_config/bookmakers.json
 RUN mkdir -p logs data models/model_store \
+    && chown 10001:10001 . \
     && chown -R 10001:10001 logs data models/model_store
 USER 10001
 ENV APP_ENV=production PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 \
