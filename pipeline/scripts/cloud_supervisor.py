@@ -47,6 +47,8 @@ CGROUP = Path("/sys/fs/cgroup")
 APP_ID = 10001
 MONTH_SECONDS = 30 * 86400
 MINIMUM_FREE_BYTES = 400 * 1024**2
+# Railway bills file cache as memory, so idle cache is worth releasing.
+MAXIMUM_CACHE_BYTES = 200 * 1024**2
 
 
 def log(event: str, **fields) -> None:
@@ -130,6 +132,35 @@ def container_usage(root: Path = CGROUP) -> tuple[float, int]:
         line.split() for line in (root / "cpu.stat").read_text().splitlines() if line
     )
     return int(stats["usage_usec"]) / 1e6, int((root / "memory.current").read_text())
+
+
+def cached_bytes(root: Path = CGROUP) -> int:
+    for line in (root / "memory.stat").read_text().splitlines():
+        if line.startswith("file "):
+            return int(line.split()[1])
+    return 0
+
+
+def release_cache(state: Path) -> int:
+    """Drop clean cached pages of files on the volume; no data is changed."""
+    released = 0
+    for directory, _, names in os.walk(state):
+        for name in names:
+            try:
+                descriptor = os.open(
+                    os.path.join(directory, name),
+                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                )
+            except OSError:
+                continue  # Files can disappear while jobs run.
+            try:
+                os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+                released += 1
+            except OSError:
+                pass  # Not a regular file.
+            finally:
+                os.close(descriptor)
+    return released
 
 
 def prune(state: Path, now: float, rules: dict[str, int] = PRUNE) -> int:
@@ -334,7 +365,7 @@ def main() -> int:
         for name, command in WORKERS.items()
     }
     allowed: set[str] | None = None
-    maintain_at = report_at = 0.0
+    maintain_at = report_at = cache_at = 0.0
     try:
         while not stop.is_set():
             clock = time.monotonic()
@@ -367,6 +398,10 @@ def main() -> int:
             if clock >= maintain_at:
                 log("maintenance", removed=prune(state, time.time()))
                 maintain_at = clock + 21600
+            if clock >= cache_at:
+                if cached_bytes() > MAXIMUM_CACHE_BYTES:
+                    release_cache(state)
+                cache_at = clock + 60
             if clock >= report_at:
                 budget.save()
                 log(
