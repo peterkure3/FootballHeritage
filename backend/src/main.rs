@@ -21,6 +21,7 @@ mod monitoring;
 mod password_work;
 mod pick_selection;
 mod pipeline_gateway;
+mod public_cache;
 mod published;
 mod published_picks;
 mod rag;

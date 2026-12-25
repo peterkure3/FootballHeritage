@@ -1,8 +1,10 @@
+import { isPublicRead } from './publicReads.mjs';
+
 // Only the explicit publication protocol is polled; ordinary 202 responses pass through.
 export async function publishedFetch(fetcher, url, options = {}, maxWaitMs = 60000) {
   const headers = new Headers(options.headers);
   const path = new URL(url, 'https://application.invalid').pathname;
-  if ((path.includes('/pipeline/') || path.endsWith('/intelligence/refresh')) && !headers.has('Idempotency-Key')) {
+  if (!isPublicRead(url, options.method) && (path.includes('/pipeline/') || path.endsWith('/intelligence/refresh')) && !headers.has('Idempotency-Key')) {
     headers.set('Idempotency-Key', crypto.randomUUID());
   }
   const config = { ...options, headers };
