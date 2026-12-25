@@ -83,7 +83,8 @@ mod tests {
         let cached = headers
             .get("vercel-cdn-cache-control")
             .map(|value| value.to_str().unwrap().to_string());
-        assert_eq!(cached.is_none(), headers[CACHE_CONTROL] == "no-store");
+        let browser = headers.get(CACHE_CONTROL).unwrap().to_str().unwrap();
+        assert_eq!(cached.is_none(), browser == "no-store");
         cached
     }
 
