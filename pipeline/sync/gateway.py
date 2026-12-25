@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import signal
@@ -12,6 +13,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psycopg2
@@ -324,6 +326,36 @@ def run_one(remote, stream, executor=execute, *, raise_errors=False):
         return {"gateway": "failed"}
 
 
+def listen_for_wake(wake, token, port):
+    """Accept authenticated wake-ups so an idle worker need not poll the database.
+
+    A wake-up carries no work: jobs are still claimed from the durable queue.
+    """
+    if len(token) < 32:
+        raise ValueError("SYNC_WAKE_TOKEN must have at least 32 characters")
+    expected = f"Bearer {token}".encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def do_POST(self):
+            supplied = self.headers.get("Authorization", "").encode()
+            allowed = self.path == "/wake" and hmac.compare_digest(supplied, expected)
+            if allowed:
+                wake.set()
+            self.send_response(204 if allowed else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_):
+            """Do not log request details."""
+
+    server = ThreadingHTTPServer(("", port), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def main():
     from dotenv import load_dotenv
 
@@ -344,12 +376,20 @@ def main():
     prewarm_seconds = float(os.getenv("SYNC_PREWARM_SECONDS", "30"))
     if not prewarm_seconds >= 1:
         parser.error("SYNC_PREWARM_SECONDS must be at least 1")
-    stop = threading.Event()
+    idle_seconds = float(os.getenv("SYNC_IDLE_SECONDS", "2"))
+    if not idle_seconds >= 1:
+        parser.error("SYNC_IDLE_SECONDS must be at least 1")
+    stop, wake = threading.Event(), threading.Event()
     for name in ("SIGINT", "SIGTERM"):
-        signal.signal(getattr(signal, name), lambda *_: stop.set())
+        signal.signal(getattr(signal, name), lambda *_: (stop.set(), wake.set()))
+    server = None
+    if os.getenv("SYNC_WAKE_TOKEN"):
+        server = listen_for_wake(
+            wake, os.environ["SYNC_WAKE_TOKEN"], int(os.getenv("PORT", "8080"))
+        )
     remote = None
     failures = 0
-    prewarm_at = 0.0
+    prewarm_at = active_until = 0.0
     try:
         while not stop.is_set():
             try:
@@ -364,8 +404,16 @@ def main():
                 failures = 0
                 if args.once:
                     return int(result["gateway"] == "failed")
-                if result["gateway"] == "idle":
-                    stop.wait(2)
+                if result["gateway"] != "idle":
+                    active_until = time.monotonic() + 30
+                elif wake.wait(
+                    # Poll briefly after work, then let the database suspend.
+                    min(2, idle_seconds)
+                    if time.monotonic() < active_until
+                    else idle_seconds
+                ):
+                    wake.clear()
+                    active_until = time.monotonic() + 30
             except (psycopg2.Error, OSError, ValueError) as exc:
                 print(
                     json.dumps(
@@ -384,6 +432,8 @@ def main():
                     return 1
                 stop.wait(min(60, 2 ** min(failures, 6)))
     finally:
+        if server is not None:
+            server.shutdown()
         if remote is not None:
             remote.close()
     return 0

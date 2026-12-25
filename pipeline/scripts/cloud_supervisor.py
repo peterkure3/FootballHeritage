@@ -177,8 +177,8 @@ class Database:
         fresh = not (self.directory / "PG_VERSION").exists()
         if fresh:
             subprocess.run(
-                [PG_BIN / "initdb", "-D", self.directory, "-U", "postgres"]
-                + ["--auth=trust", "--encoding=UTF8", "--locale=C.UTF-8"],
+                [PG_BIN / "initdb", "-D", self.directory, "-U", "postgres"],
+                +["--auth=trust", "--encoding=UTF8", "--locale=C.UTF-8"],
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
@@ -200,7 +200,8 @@ class Database:
             if self.process.poll() is not None:
                 raise RuntimeError("Producer database stopped during startup")
             ready = subprocess.run(
-                [PG_BIN / "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
+                [PG_BIN / "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"],
+                check=False,
             )
             if ready.returncode == 0:
                 break
@@ -286,6 +287,8 @@ def worker_environment(name: str, source: dict[str, str]) -> dict[str, str]:
         environment["SYNC_NEON_DATABASE_URL"] = source["SYNC_PUBLISHER_DATABASE_URL"]
     elif name == "gateway":
         environment["SYNC_NEON_DATABASE_URL"] = source["SYNC_GATEWAY_DATABASE_URL"]
+    if name != "gateway":
+        environment.pop("SYNC_WAKE_TOKEN", None)
     return environment
 
 

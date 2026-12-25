@@ -1,9 +1,11 @@
 """Cloud scheduling must survive restarts without hiding failed refreshes."""
+import http.client
 import json
 import os
 from pathlib import Path
 import signal
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -82,6 +84,32 @@ class CloudScheduleTests(unittest.TestCase):
              patch.object(gateway, 'run_one', return_value={'gateway': 'idle'}), \
              patch.object(gateway.signal, 'signal'):
             self.assertEqual(gateway.main(), 0)
+
+
+class WakeTests(unittest.TestCase):
+    def test_only_authenticated_wake_requests_are_accepted(self):
+        wake, token = threading.Event(), 'w' * 32
+        server = gateway.listen_for_wake(wake, token, 0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def post(path, supplied):
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+            try:
+                connection.request('POST', path, headers={'Authorization': 'Bearer ' + supplied})
+                return connection.getresponse().status
+            finally:
+                connection.close()
+
+        self.assertEqual(post('/wake', 'wrong'), 404)
+        self.assertEqual(post('/other', token), 404)
+        self.assertFalse(wake.is_set())
+        self.assertEqual(post('/wake', token), 204)
+        self.assertTrue(wake.is_set())
+
+    def test_short_wake_token_is_rejected(self):
+        with self.assertRaises(ValueError):
+            gateway.listen_for_wake(threading.Event(), 'short', 0)
 
 
 if __name__ == '__main__':
