@@ -50,7 +50,20 @@ where
         let service = self.service.clone();
         Box::pin(async move {
             match check_request(&req).await {
-                Ok(()) => service.call(req).await.map(|r| r.map_into_boxed_body()),
+                Ok(()) => {
+                    let shared =
+                        crate::public_cache::eligible(req.method(), req.path(), req.headers());
+                    let mut response = service.call(req).await?.map_into_boxed_body();
+                    if shared {
+                        let status = response.status();
+                        crate::public_cache::apply(
+                            status,
+                            response.headers_mut(),
+                            chrono::Utc::now(),
+                        );
+                    }
+                    Ok(response)
+                }
                 Err(err) => Ok(req.into_response(err.error_response())),
             }
         })

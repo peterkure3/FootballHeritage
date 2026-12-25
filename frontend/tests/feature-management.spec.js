@@ -29,7 +29,7 @@ test("feature consumers share one request and one refresh timer", async ({ page 
   await page.goto("/ai-picks/chat", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Feature unavailable" })).toBeVisible();
   expect(requests).toBe(1);
-  await page.clock.fastForward(15001);
+  await page.clock.fastForward(300001);
   await expect.poll(() => requests).toBe(2);
 });
 

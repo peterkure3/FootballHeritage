@@ -49,20 +49,21 @@ flowchart LR
 | Step | Change | Effect | Risk |
 | --- | --- | --- | --- |
 | 1 | Wake the worker on demand | Hosted database can sleep; included with the cloud workers | Low |
-| 2 | Poll feature access every 5 minutes and on focus; pause hidden tabs; add `ETag` | About 95% fewer feature-access requests per open tab | Low; access changes take longer to appear |
-| 3 | Add `s-maxage` and `stale-while-revalidate` to approved anonymous views | Repeat views served from a nearby edge | Medium; needs the policy decision below |
+| 2 | Poll feature access every 5 minutes and on focus (hidden tabs already pause). **Implemented** | About 95% fewer feature-access requests per open tab | Low; access changes take longer to appear |
+| 3 | Let the CDN share approved anonymous views for up to 60 seconds. **Implemented** | Repeat views served from a nearby edge | Medium; needs the policy decision below |
 | 4 | Split lists from details | Smaller first load for paper trials, betting intel and EV bets | Medium; client changes |
 | 5 | Publish files and a manifest to object storage | Page views stop using the API and database | Higher; do one sport first |
 | 6 | Merge the producer and hosted databases | Removes the copy step | Highest; follow ADR-006 gates |
 
 Steps 2 and 3 give most of the benefit for the least work.
 
-## Decision needed before step 3
+## Decision for step 3
 
 Vercel does not cache requests that carry an `Authorization` header, so public
 reads must be sent without one. A cached page can also outlive an administrator
-switching a feature off, by up to its cache time. Start with 60 seconds, and only
-for sports, schedules, settled results and model information.
+switching a feature off, by up to its cache time. The owner accepted 60 seconds on
+25 December 2026. `backend/contracts/public_reads.json` lists the approved views:
+sports, schedules, matches, settled results and model information.
 
 ## Considered and not recommended
 

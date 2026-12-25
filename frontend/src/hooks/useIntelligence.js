@@ -7,8 +7,8 @@ export const useDeviggedOdds = (params) => {
     queryFn: async () => {
       return await api.getDeviggedOdds(params);
     },
-    staleTime: 15000,
-    refetchInterval: 30000,
+    staleTime: 60000,
+    refetchInterval: 300000,
     retry: 2,
   });
 };
@@ -19,8 +19,8 @@ export const useEvBets = (params) => {
     queryFn: async () => {
       return await api.getEvBets(params);
     },
-    staleTime: 15000,
-    refetchInterval: 30000,
+    staleTime: 60000,
+    refetchInterval: 300000,
     retry: 2,
   });
 };
@@ -31,8 +31,8 @@ export const useArbitrage = (params) => {
     queryFn: async () => {
       return await api.getArbitrage(params);
     },
-    staleTime: 15000,
-    refetchInterval: 30000,
+    staleTime: 60000,
+    refetchInterval: 300000,
     retry: 2,
   });
 };

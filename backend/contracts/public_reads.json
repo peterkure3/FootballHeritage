@@ -1,0 +1,10 @@
+[
+  "/sports",
+  "/sports/categories",
+  "/pipeline/matches",
+  "/pipeline/predictions/versions",
+  "/pipeline/sport-models",
+  "/pipeline/sport-models/teams",
+  "/pipeline/sport-schedule/{sport}",
+  "/pipeline/betting-intel/{sport}/settled-performance"
+]
