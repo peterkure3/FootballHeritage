@@ -59,11 +59,7 @@ where
 
         Box::pin(async move {
             // Extract IP address from request
-            let ip_address = req
-                .connection_info()
-                .realip_remote_addr()
-                .unwrap_or("unknown")
-                .to_string();
+            let ip_address = crate::utils::extract_ip_address(req.request());
 
             // Get rate limiters from app data
             if let Some(rate_limiters) =
@@ -71,10 +67,13 @@ where
             {
                 // Check general API rate limit
                 if let Err(e) = rate_limiters.check_api_limit(&ip_address) {
-                    let response = HttpResponse::TooManyRequests().json(serde_json::json!({
-                        "error": "Rate limit exceeded",
-                        "message": e.to_string()
-                    }));
+                    let response = HttpResponse::TooManyRequests()
+                        .insert_header(("Retry-After", "5"))
+                        .insert_header(("Cache-Control", "no-store"))
+                        .json(serde_json::json!({
+                            "error": "Rate limit exceeded",
+                            "message": e.to_string()
+                        }));
                     return Ok(req.into_response(response).map_into_boxed_body());
                 }
             }

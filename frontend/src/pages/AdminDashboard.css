@@ -8,6 +8,16 @@
   color: var(--ops-ink);
   font-family: var(--font-body);
 }
+.ops-task-controls { margin: 24px 0; padding: 24px; }
+.ops-task-controls p { color: var(--ops-muted); line-height: 1.6; }
+.ops-task-controls form { display: grid; gap: 12px; max-width: 660px; }
+.ops-task-controls label { display: grid; gap: 8px; }
+.ops-task-controls select { width: 100%; min-height: 44px; padding: 10px; background: var(--color-card); color: inherit; border: 1px solid var(--ops-border); }
+.ops-task-controls .ops-task-check { display: flex; align-items: center; min-height: 44px; }
+.ops-task-controls input { width: 20px; height: 20px; }
+.ops-task-controls button { min-height: 44px; }
+.ops-task-controls caption { text-align: left; padding: 20px 0 12px; }
+.ops-task-controls details { max-width: 260px; overflow-wrap: anywhere; }
 .ops-dashboard *,
 .ops-dashboard *::before,
 .ops-dashboard *::after {

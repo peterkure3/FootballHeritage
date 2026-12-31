@@ -24,11 +24,9 @@
 - **Task Scheduling:** Custom scheduler (check pipeline/scheduler.py)
 - **Data Sources:** Sports APIs (odds, scores), web scraping
 
-## Chatbot
-- **Language:** Node.js / TypeScript
-- **Framework:** Genkit (Google AI)
-- **LLM Integration:** Gemini or OpenAI (verify)
-- **Memory:** Context window management, session handling
+## AI Chat
+- **Implementation:** Rust RAG agent in `backend/src/rag.rs`
+- **LLM Integration:** Gemini (optional)
 
 ## Infrastructure
 - **Containerization:** Docker
@@ -45,5 +43,4 @@ Pipeline (Python) — ETL + ML Predictions
 Backend (Rust/Actix) — API Server
     ↓ (REST / WS)
 Frontend (React) — Web UI
-Chatbot (Genkit) — AI Assistant
 ```

@@ -7,7 +7,7 @@ import tempfile
 
 from sqlalchemy import text
 
-from api.betting_intel import SPORTS, build_intelligence, sport_key
+from api.betting_intel import SPORTS, build_intelligence, merge_fixtures, sport_key
 from api.db import get_db_connection, get_heritage_db_connection
 from config import MODEL_VERSION, PROCESSED_DATA_DIR, RAW_DATA_DIR
 
@@ -43,11 +43,12 @@ def raw_event(event, now):
 
 def load_raw(now):
     """NBA wrapper stores captures separately from the generic offer importer."""
+    from etl.fetch_sport_market_data import load_market_fixtures
     paths = []
     for directory, pattern in [('nba','nba_odds_*.json'),('ncaab','*odds*.json'),
                                ('the_odds_api','odds_*.json'),('player_props','*.json')]:
         paths.extend(sorted((RAW_DATA_DIR/directory).glob(pattern), key=lambda p:p.stat().st_mtime, reverse=True)[:10])
-    fixtures = []
+    fixtures = load_market_fixtures(now, RAW_DATA_DIR / 'sport_markets')
     for path in paths:
         payload = json.loads(path.read_text(encoding='utf-8'))
         events = payload if isinstance(payload,list) else payload.get('events',[])
@@ -56,23 +57,6 @@ def load_raw(now):
             if fixture:
                 fixtures.append(fixture)
     return fixtures
-
-
-def merge_fixtures(fixtures):
-    from api.betting_intel import timestamp
-    from etl.nba_public_parsers import team as nba_team
-    merged = {}
-    for fixture in fixtures:
-        if fixture['sport']=='nba':
-            fixture={**fixture,'home_team':nba_team(fixture['home_team']) or fixture['home_team'],
-                     'away_team':nba_team(fixture['away_team']) or fixture['away_team']}
-        key = (fixture['sport'],fixture['home_team'].strip().casefold(),fixture['away_team'].strip().casefold(),
-               timestamp(fixture['kickoff']).isoformat())
-        if key not in merged:
-            merged[key] = {**fixture,'offers':list(fixture.get('offers',[]))}
-        else:
-            merged[key]['offers'].extend(fixture.get('offers',[]))
-    return sorted(merged.values(),key=lambda f:timestamp(f['kickoff']))
 
 
 def load_heritage(now):
@@ -237,6 +221,8 @@ def refresh(path=SNAPSHOT_PATH, include_candidates=True):
             temporary = stream.name
             json.dump(payload,stream,default=lambda value:value.isoformat() if isinstance(value,datetime) else float(value),allow_nan=False)
         os.replace(temporary,path)
+        from api.sport_performance import retain
+        retain(payload, path.parent / 'forecast_archive')
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)

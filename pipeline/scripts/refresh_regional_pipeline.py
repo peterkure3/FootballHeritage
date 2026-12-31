@@ -4,6 +4,10 @@ import hashlib
 import json
 import subprocess
 import sys
+from etl.utils import setup_logger
+from scraping_runtime import scraping_python
+
+logger = setup_logger(__name__)
 
 import pandas as pd
 import requests
@@ -19,7 +23,7 @@ from models.sport_predict import candidate_directory
 from scripts.record_edge_trial import run as record_trial
 from scripts.refresh_paper_trial import collect_results
 from scripts.sync_verified_odds import sync
-from scripts.sync_bookmaker_grid import sync_grid
+from scripts.sync_bookmaker_grid import sync_grid, capture_cache_rejections
 
 
 def continue_frozen_trial(capture, audit, day, stamp):
@@ -41,7 +45,9 @@ def continue_frozen_trial(capture, audit, day, stamp):
     seen = {result_key(row['home'], row['away'], row['kickoff'])
             for trial in trials for row in trial['fixtures']}
     records = [json.loads(line) for line in (capture/'odds_snapshots.jsonl').read_text().splitlines() if line]
+    rejected = capture_cache_rejections(capture)
     records = [row for row in records if row['bookmaker'] == 'bovada'
+        and row['bookmaker'] not in rejected
         and row.get('country') == 'England' and row.get('competition') == 'Premier League'
         and row['commence_time'].startswith(day)
         and result_key(row['home_team'], row['away_team'], row['commence_time']) not in seen]
@@ -137,31 +143,45 @@ def main():
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     day = datetime.now(timezone.utc).date().isoformat()
     capture = RAW_DATA_DIR/'sportsbooks'/stamp
-    targets = BASE_DIR.parent/'stages/03-build/output/regional-live-targets.json'
+    targets = BASE_DIR.parent/'_config/bookmakers.json'
     audit = PROCESSED_DATA_DIR/'regional_audits'
     audit.mkdir(exist_ok=True)
     report = {'capture': str(capture), 'errors': {}}
+    logger.info('Starting regional cycle; capture=%s', capture)
     try:
-        subprocess.run([sys.executable,'-m','etl.scrape_sportsbooks','--targets',str(targets),'--output-dir',str(capture)],check=True)
+        collector_python = scraping_python()
+        if not collector_python.exists():
+            raise FileNotFoundError('Scrapling environment unavailable')
+        logger.info('Collecting configured bookmakers through Scrapling')
+        subprocess.run([str(collector_python),'-m','etl.scrape_sportsbooks',
+            '--transport','scrapling','--targets',str(targets),'--output-dir',str(capture)],check=True)
+        logger.info('Ingesting bookmaker grid and verified quotes')
         report['bookmaker_grid'] = sync_grid(capture, apply=True)
         report.update(sync(capture,day,audit/(stamp+'_ingestion.json'),apply=True))
+        logger.info('Refreshing frozen trials and active football forecasts')
         report['trial_continuation'] = continue_upcoming_trials(capture,audit,day,stamp)
         report['forecasts'] = refresh_forecasts(day)
         sources = json.loads((capture/'source_report.json').read_text(encoding='utf-8'))
         primary = next((s for s in sources['direct_sources'] if s['bookmaker'] == 'bovada'), None)
         if not primary or primary.get('status') not in {'collected', 'no_complete_upcoming_1x2'}:
             report['errors']['primary_source'] = 'BovadaUnavailable'
+            logger.error('Bovada primary source unavailable: status=%s HTTP=%s; capture=%s',
+                         primary.get('status') if primary else 'missing',
+                         primary.get('http_status') if primary else 'unknown', capture)
     except (ValueError, OSError, requests.RequestException, subprocess.CalledProcessError, SQLAlchemyError) as exc:
         report['errors']['collection'] = type(exc).__name__
+        logger.error('Regional collection failed: %s', type(exc).__name__, exc_info=True)
     # Settlement must keep running even when fresh price collection fails.
+    logger.info('Settling recorded paper trials and assessing results')
     report['trial_refreshes'] = refresh_trial_results()
     report['errors'].update(report['trial_refreshes']['provider_errors'])
     from scripts.assess_paper_trial import run as assess_trials
     report['assessments'] = assess_trials()
     # Keep the user's requested NBA public-source route in the recurring refresh.
     # Scrapling has its own compatible environment; do not silently switch to requests.
-    nba_python = BASE_DIR/'.venv-scrapling/Scripts/python.exe'
+    nba_python = scraping_python()
     try:
+        logger.info('Refreshing independently validated NBA public odds')
         if not nba_python.exists():
             raise FileNotFoundError('Scrapling environment unavailable')
         subprocess.run([str(nba_python),'-m','etl.fetch_nba_public_odds'],check=True,timeout=180,cwd=BASE_DIR)
@@ -169,11 +189,22 @@ def main():
     except (OSError, subprocess.SubprocessError) as exc:
         report['errors']['nba_public_odds'] = type(exc).__name__
     from etl.betting_intel import refresh as refresh_intelligence
+    from models.predict_football_leagues import REGISTRY, predict as predict_leagues
+    if REGISTRY.exists():
+        try:
+            logger.info('Generating forecasts from the registered league models')
+            league_run = MODEL_DIR/'league_models'/json.loads(REGISTRY.read_text(encoding='utf-8'))['run_directory']
+            league_forecasts = predict_leagues(league_run, publish=True)
+            report['league_forecasts'] = league_forecasts['coverage']
+        except (OSError, ValueError, KeyError, RuntimeError, SQLAlchemyError) as exc:
+            report['errors']['league_forecasts'] = type(exc).__name__
     try:
+        logger.info('Refreshing regional betting intelligence')
         report['betting_intelligence'] = refresh_intelligence()
     except (OSError, ValueError, RuntimeError, SQLAlchemyError) as exc:
         report['errors']['betting_intelligence'] = type(exc).__name__
     (audit/(stamp+'_cycle.json')).write_text(json.dumps(report,indent=2,allow_nan=False),encoding='utf-8')
+    logger.info('Regional audit saved: %s', audit/(stamp+'_cycle.json'))
     print(json.dumps({'capture':str(capture),'audit':str(audit/(stamp+'_cycle.json')),
         'matched_quotes':report.get('matched_snapshots',0),'refreshed_forecasts':len(report.get('forecasts',[])),
         'errors':report['errors']},indent=2))

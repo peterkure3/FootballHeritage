@@ -1,0 +1,59 @@
+﻿{
+    "repository":  "https://github.com/itsbalamurali/gpui-mobile",
+    "revision":  "5f6afdb570ac2d14f239c8b1e81e483392e9afdd",
+    "status":  "source-review-only; not integrated or compiled",
+    "reviewed_files":  [
+                           {
+                               "path":  "Cargo.toml",
+                               "sha256":  "ffd6c11cc3c479f1f6c9342fe4ce2024a0ff82eb37a2b4b845f72875df4b2425"
+                           },
+                           {
+                               "path":  "LICENSE-APACHE",
+                               "sha256":  "ab07d6742de2a566c3d54ab9a2944161ab2c1cbe7f3f8b684cb7e8b0302e2b2d"
+                           },
+                           {
+                               "path":  "README.md",
+                               "sha256":  "24e2370658563795e930484c8345763d0e5c55395e2d04b6d478916bc2c06574"
+                           },
+                           {
+                               "path":  "example/android/gradle/app/src/main/java/dev/gpui/mobile/GpuiActivity.java",
+                               "sha256":  "6ad29f6d6b5b6bb8ace4e977e67a3cccc6a80793a013614946b7467e9228f76d"
+                           },
+                           {
+                               "path":  "example/android/gradle/app/src/main/java/dev/gpui/mobile/GpuiInputActivity.java",
+                               "sha256":  "4631e1d98cb6bb512e74a562054b61e66f3edb072935fcad86e4226284dc2793"
+                           },
+                           {
+                               "path":  "src/lib.rs",
+                               "sha256":  "df82faf3e24ea925d6f65d71865b74df8f78abfc0afa979d3708cd95e4aa97cb"
+                           },
+                           {
+                               "path":  "src/android/frame_source.rs",
+                               "sha256":  "ed186755dd2de80c26f3e09558bf57f2803dd538b6f970f03cab54761f23c72c"
+                           },
+                           {
+                               "path":  "src/android/host.rs",
+                               "sha256":  "e53f372017b9bb0601fd240711ec8e728e145a2367ac59d7ae1bb9f4d8deaccc"
+                           },
+                           {
+                               "path":  "src/android/jni.rs",
+                               "sha256":  "85e43bd3356385402d78c9d30f9929eef7c36cd00c4566369b20b2d94464d16e"
+                           },
+                           {
+                               "path":  "src/android/mod.rs",
+                               "sha256":  "e63cf99d249f34d3fa7656d50aecc2181fc54dd579a5458c15e33c3f1d1e088f"
+                           },
+                           {
+                               "path":  "src/android/platform.rs",
+                               "sha256":  "05bf4066b02598e66d70289fdc921ed95488c0accfb5113bf133d733e81e4f48"
+                           },
+                           {
+                               "path":  "src/android/text_input.rs",
+                               "sha256":  "860938ad28560e70c4ebd1be9039310f65569b98ed7760a25c20f58622eb0822"
+                           },
+                           {
+                               "path":  "src/android/window.rs",
+                               "sha256":  "f04deb8144812864494370b5683b633837ddcf82e04ba7e895b9f90bf5b85368"
+                           }
+                       ]
+}

@@ -50,7 +50,20 @@ where
         let service = self.service.clone();
         Box::pin(async move {
             match check_request(&req).await {
-                Ok(()) => service.call(req).await.map(|r| r.map_into_boxed_body()),
+                Ok(()) => {
+                    let shared =
+                        crate::public_cache::eligible(req.method(), req.path(), req.headers());
+                    let mut response = service.call(req).await?.map_into_boxed_body();
+                    if shared {
+                        let status = response.status();
+                        crate::public_cache::apply(
+                            status,
+                            response.headers_mut(),
+                            chrono::Utc::now(),
+                        );
+                    }
+                    Ok(response)
+                }
                 Err(err) => Ok(req.into_response(err.error_response())),
             }
         })
@@ -148,14 +161,23 @@ pub async fn identity(
         .app_data::<web::Data<crate::auth::AuthService>>()
         .ok_or(FeatureError::Unauthorized)?;
     let claims = auth
-        .validate_token(token)
-        .map_err(|_| FeatureError::Unauthorized)?;
+        .validate_request_token(token)
+        .await
+        .map_err(|error| match error {
+            crate::errors::AppError::Database(error) => FeatureError::Storage(error),
+            _ => FeatureError::Unauthorized,
+        })?;
     let id = claims
         .sub
         .parse::<Uuid>()
         .map_err(|_| FeatureError::Unauthorized)?;
-    let role = sqlx::query_scalar::<_, String>("SELECT COALESCE(role,'user') FROM users WHERE id=$1 AND is_active AND (locked_until IS NULL OR locked_until<=NOW())")
-        .bind(id).fetch_optional(pool).await?.ok_or(FeatureError::Unauthorized)?;
+    let role = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(role,'user') FROM users WHERE id=$1 AND is_active",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(FeatureError::Unauthorized)?;
     Ok((Some(id), role))
 }
 pub async fn administrator(req: &HttpRequest, pool: &PgPool) -> Result<Uuid, FeatureError> {
@@ -221,6 +243,7 @@ pub fn route_features(path: &str) -> Vec<&'static str> {
         ("/fpl", "fpl"),
         ("/ncaab", "college"),
         ("/sports", "sports"),
+        ("/sport-schedule", "sports"),
         ("/predictions", "predictions"),
         ("/prediction-dashboard", "predictions"),
         ("/sport-models", "predictions"),

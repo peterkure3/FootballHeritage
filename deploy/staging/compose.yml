@@ -43,9 +43,7 @@ services:
       JWT_SECRET: ${STAGING_JWT_SECRET:?}
       ENCRYPTION_KEY: ${STAGING_ENCRYPTION_KEY:?}
       PIPELINE_INTERNAL_TOKEN: ${STAGING_PIPELINE_TOKEN:?}
-      CHATBOT_INTERNAL_TOKEN: ${STAGING_CHATBOT_TOKEN:?}
       PIPELINE_API_URL: http://pipeline:5555/api/v1
-      CHATBOT_SERVICE_URL: http://chatbot:3000/chat
       RAG_DATABASE_URL: postgresql://fh_readonly:${STAGING_READONLY_PASSWORD}@postgres/fh_staging_predictions
       RAG_MODEL_VERSION: staging-fixture
       RAG_CHAT_MODE: grounded
@@ -81,26 +79,6 @@ services:
       postgres: {condition: service_healthy}
     networks: [private]
     stop_grace_period: 30s
-  redis:
-    image: redis:7-alpine
-    profiles: [legacy-chatbot]
-    networks: [private]
-  chatbot:
-    image: footballheritage-staging-chatbot:phase2
-    profiles: [legacy-chatbot]
-    build: {context: ../../chatbot}
-    environment:
-      NODE_ENV: production
-      DEPLOYMENT_ENV: local-staging
-      PORT: '3000'
-      CHATBOT_INTERNAL_TOKEN: ${STAGING_CHATBOT_TOKEN:?}
-      JWT_SECRET: ${STAGING_JWT_SECRET:?}
-      DATABASE_URL: postgresql://fh_api:${STAGING_API_PASSWORD}@postgres/fh_staging_app
-      REDIS_HOST: redis
-      PGSSLMODE: disable
-      ALLOWED_ORIGINS: https://staging.footballheritage.test:18443
-    depends_on: [postgres, redis]
-    networks: [private]
   web:
     image: footballheritage-staging-web:phase2
     build: {context: ../.., dockerfile: deploy/staging/web.Dockerfile}

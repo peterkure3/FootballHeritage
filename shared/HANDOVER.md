@@ -112,9 +112,8 @@ of "what routes exist and answer" would have caught this on day one.
 - **`RoleSwitcher.jsx` is cosmetic** — it switches routes, not privileges. Real
   role comes from the backend (`is_admin`/`is_super_admin`); don't let UI role
   state drift into being trusted anywhere.
-- **The chatbot's RAG tables exist nowhere.** The SQL is preserved in
-  `chatbot/sql/`, but no database has the tables; the chatbot presumably runs in
-  degraded/non-RAG mode. Decide whether RAG is a real feature or delete the path.
+- **The Node chatbot app was removed 2026-12-25.** Chat runs in
+  `backend/src/rag.rs`; the old SQL remains only in git history.
 - **Rotate `Admin123!` and purge hash-bearing SQL from git history** before this
   repo gets any more public than it is. Highest-severity open item.
 - **sqlx 0.7.4 emits future-incompatibility warnings** — plan the 0.8 upgrade

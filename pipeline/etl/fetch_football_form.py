@@ -12,6 +12,7 @@ from pathlib import Path
 import time
 
 import pandas as pd
+from cli_progress import ProgressReporter
 
 from config import FOOTBALL_DATA_ORG_API_KEY, FOOTBALL_DATA_ORG_BASE_URL, RAW_DATA_DIR, HISTORICAL_CSV_DIR
 from etl.fetch_raw_data import FootballDataOrgFetcher
@@ -67,7 +68,11 @@ def collect(output: Path, days: int = 7, competitions: list[str] | None = None) 
     end = now + timedelta(days=days)
     fetcher = FootballDataOrgFetcher(FOOTBALL_DATA_ORG_API_KEY, FOOTBALL_DATA_ORG_BASE_URL)
     results, upcoming, sources = {}, {}, []
-    for code in competitions or COMPETITIONS:
+    codes = competitions or COMPETITIONS
+    progress = ProgressReporter.from_environment()
+    completed = 0
+    progress.update('form', completed, len(codes), 'processed competitions')
+    for code in codes:
         path = output / f'{code}.json'
         try:
             if path.exists():
@@ -85,6 +90,8 @@ def collect(output: Path, days: int = 7, competitions: list[str] | None = None) 
             sources.append(dict(competition=code, status='collected', matches=len(payload.get('matches', [])),
                                 captured_at=datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
                                 sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+            completed += 1
+            progress.update('form', completed, len(codes), 'processed competitions')
         except Exception as exc:
             sources.append(dict(competition=code, status='unavailable', error=type(exc).__name__))
     if not results:

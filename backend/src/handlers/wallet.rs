@@ -94,6 +94,8 @@ pub async fn deposit(
 
     // Check rate limit
     rate_limiters.check_deposit_limit(user_id)?;
+    crate::shared_limits::enforce(&pool, &config, "deposit", &user_id.to_string(), 10, 3600)
+        .await?;
 
     let crypto_service = CryptoService::from_string(&config.encryption_key);
     let amount = BigDecimal::from_str(&body.amount.to_string()).unwrap();
@@ -106,9 +108,11 @@ pub async fn deposit(
 
     // Lock the owner before looking for a wallet: a missing row cannot be locked
     // with FOR UPDATE, so simultaneous first deposits otherwise race creation.
-    let owner = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM users WHERE id=$1 AND is_active AND (locked_until IS NULL OR locked_until<=NOW()) FOR UPDATE",
-    ).bind(user_id).fetch_optional(&mut *tx).await?;
+    let owner =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id=$1 AND is_active FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     if owner.is_none() {
         return Err(AppError::Authentication("Account unavailable".into()));
     }
@@ -221,6 +225,8 @@ pub async fn withdraw(
 
     // Check rate limit
     rate_limiters.check_withdraw_limit(user_id)?;
+    crate::shared_limits::enforce(&pool, &config, "withdraw", &user_id.to_string(), 5, 3600)
+        .await?;
 
     let crypto_service = CryptoService::from_string(&config.encryption_key);
     let amount = BigDecimal::from_str(&body.amount.to_string()).unwrap();

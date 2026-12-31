@@ -205,43 +205,6 @@ $$ LANGUAGE plpgsql;
 -- ============================================================================
 SELECT update_platform_metrics();
 
--- Step 10: Create sample admin user (for testing only - change password in production!)
--- ============================================================================
--- Note: This creates an admin user with email 'admin@footballheritage.com'
--- Password: 'Admin123!' (MUST be changed in production)
--- The password hash below is for 'Admin123!' using Argon2
-
-INSERT INTO users (
-    email,
-    password_hash,
-    first_name,
-    last_name,
-    date_of_birth,
-    role,
-    is_verified,
-    is_active
-) VALUES (
-    'admin@footballheritage.com',
-    '$argon2id$v=19$m=19456,t=2,p=1$VGhpc0lzQVNhbHRGb3JUZXN0$qLml5cXhXQzJhcGFzc3dvcmRoYXNo',  -- Change this!
-    'Admin',
-    'User',
-    '1990-01-01',
-    'superadmin',
-    true,
-    true
-)
-ON CONFLICT (email) DO NOTHING;
-
--- Create wallet for admin user
-INSERT INTO wallets (user_id, encrypted_balance, encryption_iv)
-SELECT 
-    id,
-    'encrypted_0',  -- Will be properly encrypted by application
-    'test_iv'
-FROM users 
-WHERE email = 'admin@footballheritage.com'
-ON CONFLICT DO NOTHING;
-
 -- ============================================================================
 -- Migration Complete
 -- ============================================================================
@@ -254,7 +217,4 @@ BEGIN
     RAISE NOTICE '👤 Role column added to users table';
     RAISE NOTICE '🔍 Indexes created for performance';
     RAISE NOTICE '📈 Views and functions created';
-    RAISE NOTICE '⚠️  IMPORTANT: Change admin password immediately!';
-    RAISE NOTICE '📧 Admin email: admin@footballheritage.com';
-    RAISE NOTICE '🔑 Temp password: Admin123!';
 END $$;

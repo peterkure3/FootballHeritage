@@ -17,6 +17,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { predictionService } from "../../services/predictionService";
+import TaskControls from "./TaskControls";
 import "../../pages/AdminDashboard.css";
 
 const count = (value) => (value == null ? "—" : value.toLocaleString());
@@ -651,6 +652,7 @@ export default function OperationsDashboard() {
       <DataNotice query={operations} label="operations" />
       <OverviewMetrics data={data} paper={paper.data} studies={studies} />
       <Collector data={data} />
+      <TaskControls />
       <div className="ops-main-grid">
         <div className="ops-main-column">
           <LeagueCoverage data={data} />
