@@ -27,6 +27,9 @@ from config import (
     NBA_DATA_DIR
 )
 
+# Older quotes come from a stale file, not from today's fetch.
+MAXIMUM_QUOTE_AGE = pd.Timedelta(days=7)
+
 LOGS_DIR = Path(__file__).resolve().parent.parent / "logs"
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 PIPELINE_LOG_PATH = LOGS_DIR / "pipeline_loader.log"
@@ -380,9 +383,19 @@ def upsert_matches(df: pd.DataFrame, engine) -> None:
         raise
 
 
+def parse_quote_times(values: pd.Series) -> pd.Series:
+    """Parse ISO times and the fetcher's ``20251026_123906`` stamps as naive UTC."""
+    compact = pd.to_datetime(values, format="%Y%m%d_%H%M%S", utc=True, errors="coerce")
+    iso = pd.to_datetime(values.where(compact.isna()), format="mixed", utc=True, errors="coerce")
+    return compact.fillna(iso).dt.tz_localize(None)
+
+
 def upsert_odds(df: pd.DataFrame, engine) -> None:
     """
-    Upsert odds data into database.
+    Insert recent quotes that are not stored yet, so repeated loads are harmless.
+
+    Quotes without a usable time, or older than MAXIMUM_QUOTE_AGE, are skipped:
+    the loader always picks the newest file, however old that file is.
     
     Args:
         df: DataFrame with odds data
@@ -413,11 +426,31 @@ def upsert_odds(df: pd.DataFrame, engine) -> None:
             odds_columns = ["match_id", "bookmaker", "home_win", "draw", "away_win", "updated_at"]
             df_to_load = df_to_load[[col for col in odds_columns if col in df_to_load.columns]]
             
-            # Convert timestamp
-            if "updated_at" in df_to_load.columns:
-                df_to_load["updated_at"] = pd.to_datetime(df_to_load["updated_at"], errors="coerce")
+            if "updated_at" not in df_to_load.columns:
+                logger.warning("Skipped odds without a quote time")
+                return
             
-            # Insert odds (no conflict resolution needed as id is SERIAL)
+            matched = len(df_to_load)
+            cutoff = (pd.Timestamp.now(tz="UTC") - MAXIMUM_QUOTE_AGE).tz_localize(None)
+            df_to_load = df_to_load.assign(updated_at=parse_quote_times(df_to_load["updated_at"]))
+            df_to_load = df_to_load[df_to_load["updated_at"] >= cutoff]  # Also drops missing times.
+            
+            # Same identity as the other odds writers.
+            identity = ["match_id", "bookmaker", "updated_at"]
+            df_to_load = df_to_load.drop_duplicates(identity, keep="last")
+            if not df_to_load.empty:
+                stored = pd.read_sql(
+                    text("SELECT match_id, bookmaker, updated_at FROM odds WHERE updated_at >= :cutoff"),
+                    conn, params={"cutoff": cutoff.to_pydatetime()}, parse_dates=["updated_at"])
+                known = pd.MultiIndex.from_frame(stored[identity])
+                df_to_load = df_to_load[~pd.MultiIndex.from_frame(df_to_load[identity]).isin(known)]
+            
+            skipped = matched - len(df_to_load)
+            if skipped:
+                logger.info(f"Skipped {skipped} old, undated or already stored odds records")
+            if df_to_load.empty:
+                return
+            
             df_to_load.to_sql(
                 "odds",
                 conn,
