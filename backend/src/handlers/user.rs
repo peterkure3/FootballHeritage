@@ -163,7 +163,7 @@ pub async fn get_activity(req: HttpRequest, pool: web::Data<PgPool>) -> AppResul
         r#"
         SELECT COALESCE(SUM(potential_win), 0)
         FROM bets
-        WHERE user_id = $1 AND status = 'won'
+        WHERE user_id = $1 AND status = 'WON'
         "#,
     )
     .bind(user_id)
@@ -178,7 +178,7 @@ pub async fn get_activity(req: HttpRequest, pool: web::Data<PgPool>) -> AppResul
         r#"
         SELECT COUNT(*)
         FROM bets
-        WHERE user_id = $1 AND status = 'won'
+        WHERE user_id = $1 AND status = 'WON'
         "#,
     )
     .bind(user_id)

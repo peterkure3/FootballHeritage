@@ -18,15 +18,15 @@ const events = ["NFL", "NBA"].map((sport, index) => ({
   away_team: index ? "Celtics" : "Bills",
   event_date: new Date(Date.now() + 86400000 * (index + 1)).toISOString(),
   status: "upcoming",
-  moneyline_home: 1.85,
-  moneyline_away: 2.1,
+  moneyline_home: -118,
+  moneyline_away: 110,
   spread_home: -3.5,
   spread_away: 3.5,
-  spread_odds_home: 1.91,
-  spread_odds_away: 1.91,
+  spread_odds_home: -110,
+  spread_odds_away: -110,
   total: 47.5,
-  over_odds: 1.91,
-  under_odds: 1.91,
+  over_odds: -110,
+  under_odds: -110,
 }));
 async function mockServices(page) {
   await page.route("**/api/v1/**", defaultApiFixture);
@@ -89,9 +89,10 @@ test("existing login, odds, parlay builder and single betting flow", async ({
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await dialog.locator("#bet-amount-input").fill("10");
+  await expect(dialog.getByText("$21.00")).toBeVisible();
   await dialog.getByRole("button", { name: /Place bet/i }).click();
   await expect(page.getByText(/Bet placed!/i)).toBeVisible();
-  expect(placed).toMatchObject({ amount: 10, odds: 2.1 });
+  expect(placed).toMatchObject({ amount: 10, odds: 110 });
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   await expect(page).toHaveURL("/login");
