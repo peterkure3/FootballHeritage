@@ -166,7 +166,7 @@ async fn financial_operations_are_serialized_and_balance_reads_do_not_create_wal
     .await
     .unwrap();
     let event = Uuid::new_v4();
-    sqlx::query("INSERT INTO events(id,sport,league,home_team,away_team,event_date,status,moneyline_home,moneyline_away) VALUES($1,'NFL','NFL','Staging Home','Staging Away',NOW()+INTERVAL '1 day','UPCOMING',2,2)").bind(event).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO events(id,sport,league,home_team,away_team,event_date,status,moneyline_home,moneyline_away) VALUES($1,'NFL','NFL','Staging Home','Staging Away',NOW()+INTERVAL '1 day','UPCOMING',100,100)").bind(event).execute(&pool).await.unwrap();
     let service = crate::betting_simple::SimpleBettingService::new(crypto.clone());
     let results = join_all((0..8).map(|_| {
         service.place_bet(
@@ -176,7 +176,7 @@ async fn financial_operations_are_serialized_and_balance_reads_do_not_create_wal
                 event_id: event,
                 bet_type: "moneyline".into(),
                 selection: "home".into(),
-                odds: BigDecimal::from(2),
+                odds: BigDecimal::from(100),
                 amount: BigDecimal::from(25),
             },
         )

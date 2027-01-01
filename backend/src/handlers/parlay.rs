@@ -17,6 +17,24 @@ use crate::{
 
 type AppResult<T> = Result<T, AppError>;
 
+/// These tables store UTC in columns without a time zone, which the models need.
+const PARLAY_COLUMNS: &str = "id, user_id, name, total_stake, combined_odds, \
+    combined_probability, expected_value, potential_payout, risk_level, status, \
+    created_at AT TIME ZONE 'UTC' AS created_at, updated_at AT TIME ZONE 'UTC' AS updated_at";
+
+pub fn configure(cfg: &mut web::ServiceConfig, auth: crate::auth::AuthService) {
+    cfg.service(
+        web::scope("/parlay")
+            .wrap(crate::middleware::jwt_auth::RequireAuth::new(auth))
+            .route("/calculate", web::post().to(calculate_parlay))
+            .route("/save", web::post().to(save_parlay))
+            .route("/saved", web::get().to(get_saved_parlays))
+            .route("/history", web::get().to(get_calculation_history))
+            .route("/{id}", web::get().to(get_parlay))
+            .route("/{id}", web::delete().to(delete_parlay)),
+    );
+}
+
 // ============================================================================
 // PARLAY CALCULATION LOGIC
 // ============================================================================
@@ -28,6 +46,65 @@ fn implied_probability(american_odds: f64) -> f64 {
     } else {
         american_odds.abs() / (american_odds.abs() + 100.0)
     }
+}
+
+/// Convert American odds to the decimal multiplier that parlay legs combine by
+fn decimal_odds(american_odds: f64) -> f64 {
+    if american_odds > 0.0 {
+        1.0 + american_odds / 100.0
+    } else {
+        1.0 + 100.0 / american_odds.abs()
+    }
+}
+
+/// Reject legs and totals the calculation or its database columns cannot hold
+fn validate_parlay(bets: &[ParlayBet], stake: f64) -> AppResult<()> {
+    for bet in bets {
+        if !(100.0..10_000.0).contains(&bet.odds.abs()) {
+            return Err(AppError::Validation(
+                "Odds must be American, such as -110 or +150".to_string(),
+            ));
+        }
+        if bet.win_prob.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
+            return Err(AppError::Validation(
+                "Win probability must be between 0 and 1".to_string(),
+            ));
+        }
+    }
+    let combined: f64 = bets.iter().map(|b| decimal_odds(b.odds)).product();
+    if combined >= 1e8 || stake * combined >= 1e13 {
+        return Err(AppError::Validation(
+            "Combined odds or payout is too large".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Find the backend event for each leg, in order
+async fn resolve_events(pool: &PgPool, bets: &[ParlayBet]) -> AppResult<Vec<Uuid>> {
+    let mut events = Vec::with_capacity(bets.len());
+    for bet in bets {
+        let event = match (bet.event_id, bet.match_id) {
+            (Some(id), _) => {
+                sqlx::query_scalar::<_, Uuid>("SELECT id FROM events WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(pool)
+                    .await?
+            }
+            // pipeline/sync_to_backend.py records the pipeline ID on each event.
+            (None, Some(id)) => {
+                sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM events WHERE external_source = 'football_pipeline' AND external_id = $1",
+                )
+                .bind(id.to_string())
+                .fetch_optional(pool)
+                .await?
+            }
+            (None, None) => None,
+        };
+        events.push(event.ok_or(AppError::EventNotFound)?);
+    }
+    Ok(events)
 }
 
 /// Assess risk level based on number of legs, probability, and EV
@@ -75,8 +152,8 @@ fn generate_recommendation(ev: f64, risk_level: &str, kelly: f64) -> String {
 
 /// Core parlay calculation function
 fn calculate_parlay_metrics(bets: &[ParlayBet], stake: f64) -> ParlayCalculationResponse {
-    // 1. Combined odds = odds1 × odds2 × odds3 × ...
-    let combined_odds: f64 = bets.iter().map(|b| b.odds).product();
+    // 1. Combined decimal odds = odds1 × odds2 × odds3 × ...
+    let combined_odds: f64 = bets.iter().map(|b| decimal_odds(b.odds)).product();
 
     // 2. Combined probability = prob1 × prob2 × prob3 × ...
     let combined_prob: f64 = bets
@@ -152,22 +229,8 @@ pub async fn calculate_parlay(
         body.bets.len()
     );
 
-    // Validate that all events exist
-    for bet in &body.bets {
-        let event_exists =
-            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM events WHERE id = $1)")
-                .bind(bet.event_id)
-                .fetch_one(pool.get_ref())
-                .await
-                .map_err(|e| {
-                    error!("Database error checking event: {}", e);
-                    AppError::Database(e)
-                })?;
-
-        if !event_exists {
-            return Err(AppError::EventNotFound);
-        }
-    }
+    validate_parlay(&body.bets, body.stake)?;
+    resolve_events(pool.get_ref(), &body.bets).await?;
 
     // Calculate parlay metrics
     let result = calculate_parlay_metrics(&body.bets, body.stake);
@@ -196,7 +259,7 @@ pub async fn calculate_parlay(
         )
         .bind(user_id)
         .bind(body.bets.len() as i32)
-        .bind(&result.projected_payout)
+        .bind(body.stake)
         .bind(result.combined_odds)
         .bind(result.combined_probability)
         .bind(result.expected_value)
@@ -237,6 +300,18 @@ pub async fn save_parlay(
 
     body.validate()
         .map_err(|e| AppError::Validation(e.to_string()))?;
+    validate_parlay(&body.bets, body.stake)?;
+    // Saved legs only allow the four selections that single bets do.
+    if body
+        .bets
+        .iter()
+        .any(|b| !matches!(b.selection.as_str(), "HOME" | "AWAY" | "OVER" | "UNDER"))
+    {
+        return Err(AppError::Validation(
+            "Parlays with a draw pick cannot be saved yet".to_string(),
+        ));
+    }
+    let events = resolve_events(pool.get_ref(), &body.bets).await?;
 
     info!("Saving parlay for user {}", user_id);
 
@@ -272,7 +347,7 @@ pub async fn save_parlay(
     })?;
 
     // Insert parlay legs
-    for (index, bet) in body.bets.iter().enumerate() {
+    for (index, (bet, event_id)) in body.bets.iter().zip(events).enumerate() {
         sqlx::query(
             r#"
             INSERT INTO parlay_legs (
@@ -282,7 +357,7 @@ pub async fn save_parlay(
             "#,
         )
         .bind(parlay_id)
-        .bind(bet.event_id)
+        .bind(event_id)
         .bind(&bet.team)
         .bind(&bet.bet_type)
         .bind(&bet.selection)
@@ -323,7 +398,7 @@ pub async fn get_saved_parlays(
     info!("Fetching saved parlays for user {}", user_id);
 
     let parlays = sqlx::query_as::<_, Parlay>(
-        "SELECT * FROM parlays WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50",
+        &format!("SELECT {PARLAY_COLUMNS} FROM parlays WHERE user_id = $1 ORDER BY parlays.created_at DESC LIMIT 50"),
     )
     .bind(user_id)
     .fetch_all(pool.get_ref())
@@ -355,18 +430,19 @@ pub async fn get_parlay(
     info!("Fetching parlay {} for user {}", parlay_id, user_id);
 
     // Fetch parlay
-    let parlay =
-        sqlx::query_as::<_, Parlay>("SELECT * FROM parlays WHERE id = $1 AND user_id = $2")
-            .bind(parlay_id)
-            .bind(user_id)
-            .fetch_optional(pool.get_ref())
-            .await
-            .map_err(AppError::Database)?
-            .ok_or_else(|| AppError::UserNotFound)?;
+    let parlay = sqlx::query_as::<_, Parlay>(&format!(
+        "SELECT {PARLAY_COLUMNS} FROM parlays WHERE id = $1 AND user_id = $2"
+    ))
+    .bind(parlay_id)
+    .bind(user_id)
+    .fetch_optional(pool.get_ref())
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| AppError::UserNotFound)?;
 
     // Fetch legs
     let legs = sqlx::query_as::<_, ParlayLeg>(
-        "SELECT * FROM parlay_legs WHERE parlay_id = $1 ORDER BY leg_order",
+        "SELECT id, parlay_id, event_id, team_name, bet_type, selection, odds, win_probability, leg_order, created_at AT TIME ZONE 'UTC' AS created_at FROM parlay_legs WHERE parlay_id = $1 ORDER BY leg_order",
     )
     .bind(parlay_id)
     .fetch_all(pool.get_ref())
@@ -398,7 +474,7 @@ pub async fn get_calculation_history(
     info!("Fetching calculation history for user {}", user_id);
 
     let calculations = sqlx::query_as::<_, ParlayCalculation>(
-        "SELECT * FROM parlay_calculations WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
+        "SELECT id, user_id, num_legs, total_stake, combined_odds, combined_probability, expected_value, expected_profit, potential_payout, break_even_probability, kelly_criterion, risk_level, recommendation, calculation_data, created_at AT TIME ZONE 'UTC' AS created_at FROM parlay_calculations WHERE user_id = $1 ORDER BY parlay_calculations.created_at DESC LIMIT $2",
     )
     .bind(user_id)
     .bind(limit)
@@ -444,4 +520,50 @@ pub async fn delete_parlay(
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "message": "Parlay deleted successfully"
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn leg(odds: f64, win_prob: Option<f64>) -> ParlayBet {
+        ParlayBet {
+            event_id: None,
+            match_id: Some(1),
+            team: "Home".into(),
+            odds,
+            win_prob,
+            bet_type: "MONEYLINE".into(),
+            selection: "HOME".into(),
+        }
+    }
+
+    #[test]
+    fn american_legs_combine_as_decimal_multipliers() {
+        let result =
+            calculate_parlay_metrics(&[leg(150.0, Some(0.5)), leg(-200.0, Some(0.5))], 10.0);
+        assert!((result.combined_odds - 3.75).abs() < 1e-9);
+        assert!((result.expected_value + 0.0625).abs() < 1e-9);
+        assert!((result.break_even_probability - 1.0 / 3.75).abs() < 1e-9);
+        assert_eq!(
+            result.projected_payout.round(2),
+            "37.50".parse::<BigDecimal>().unwrap()
+        );
+    }
+
+    #[test]
+    fn impossible_legs_and_totals_are_rejected() {
+        assert!(validate_parlay(&[leg(150.0, None), leg(-110.0, Some(1.0))], 10.0).is_ok());
+        for bad in [
+            leg(0.0, None),
+            leg(1.91, None),
+            leg(f64::NAN, None),
+            leg(10_000.0, None),
+            leg(150.0, Some(55.0)),
+        ] {
+            assert!(validate_parlay(&[bad], 10.0).is_err());
+        }
+        assert!(validate_parlay(&vec![leg(9_000.0, None); 15], 10.0).is_err());
+        assert!(validate_parlay(&[leg(150.0, None)], 1e13).is_err());
+    }
 }

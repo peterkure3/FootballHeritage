@@ -9,6 +9,21 @@ use std::sync::Arc;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
+/// Amount paid back on a win, stake included. Events store American odds, which
+/// are never between -100 and +100, so such a value is bad data, not a price.
+fn calculate_potential_win(amount: &BigDecimal, odds: &BigDecimal) -> AppResult<BigDecimal> {
+    let hundred = BigDecimal::from(100);
+    if odds.abs() < hundred {
+        return Err(AppError::InvalidBetAmount);
+    }
+    let profit = if odds > &BigDecimal::from(0) {
+        amount * odds / hundred
+    } else {
+        amount * hundred / odds.abs()
+    };
+    Ok((amount + profit).round(2))
+}
+
 /// Simplified betting service with proper transaction handling
 pub struct SimpleBettingService {
     crypto_service: Arc<CryptoService>,
@@ -55,7 +70,7 @@ impl SimpleBettingService {
         self.verify_odds(&event, &bet_request)?;
 
         // Step 7: Calculate potential winnings
-        let potential_win = self.calculate_potential_win(&bet_request.amount, &bet_request.odds);
+        let potential_win = calculate_potential_win(&bet_request.amount, &bet_request.odds)?;
 
         // Step 8: Create the bet record
         let bet = self
@@ -342,11 +357,6 @@ impl SimpleBettingService {
             },
             _ => Err(AppError::InvalidBetAmount),
         }
-    }
-
-    /// Calculate potential winnings
-    fn calculate_potential_win(&self, amount: &BigDecimal, odds: &BigDecimal) -> BigDecimal {
-        amount * odds
     }
 
     /// Create bet record
@@ -714,17 +724,6 @@ mod tests {
     }
 
     #[test]
-    fn test_calculate_potential_win() {
-        let config = get_test_config();
-        let crypto = Arc::new(CryptoService::new(&config).unwrap());
-        let service = SimpleBettingService::new(crypto);
-        let amount = BigDecimal::from_str("100.00").unwrap();
-        let odds = BigDecimal::from_str("2.5").unwrap();
-        let potential_win = service.calculate_potential_win(&amount, &odds);
-        assert_eq!(potential_win, BigDecimal::from_str("250.00").unwrap());
-    }
-
-    #[test]
     fn test_validate_bet_amount() {
         let config = get_test_config();
         let crypto = Arc::new(CryptoService::new(&config).unwrap());
@@ -737,5 +736,39 @@ mod tests {
         // Invalid amount (too small)
         let invalid = BigDecimal::from_str("0.50").unwrap();
         assert!(service.validate_bet_amount(&invalid).is_err());
+    }
+}
+
+#[cfg(test)]
+mod payout_tests {
+    use super::*;
+
+    fn payout(amount: &str, odds: &str) -> AppResult<BigDecimal> {
+        calculate_potential_win(&amount.parse().unwrap(), &odds.parse().unwrap())
+    }
+
+    #[test]
+    fn american_odds_pay_stake_plus_profit() {
+        for (amount, odds, expected) in [
+            ("100", "150", "250.00"),
+            ("110", "-110", "210.00"),
+            ("10", "-150", "16.67"),
+            ("10", "-110", "19.09"),
+            ("25", "100", "50.00"),
+            ("25", "-100", "50.00"),
+        ] {
+            assert_eq!(
+                payout(amount, odds).unwrap(),
+                expected.parse::<BigDecimal>().unwrap(),
+                "{amount} at {odds}"
+            );
+        }
+    }
+
+    #[test]
+    fn odds_that_cannot_be_american_are_rejected() {
+        for odds in ["0", "2", "1.91", "-99.99"] {
+            assert!(payout("10", odds).is_err(), "{odds}");
+        }
     }
 }

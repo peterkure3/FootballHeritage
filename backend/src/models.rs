@@ -540,10 +540,15 @@ impl TransactionResponse {
 /// Individual bet in a parlay
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ParlayBet {
-    pub event_id: Uuid,
+    /// Backend event ID, for legs picked from the odds page.
+    #[serde(default)]
+    pub event_id: Option<Uuid>,
+    /// Football pipeline match ID, for legs picked from model suggestions.
+    #[serde(default)]
+    pub match_id: Option<i64>,
     pub team: String,
-    pub odds: f64,
-    pub win_prob: Option<f64>, // Optional user override
+    pub odds: f64,             // American
+    pub win_prob: Option<f64>, // Optional user override, 0 to 1
     pub bet_type: String,
     pub selection: String,
 }
@@ -561,7 +566,7 @@ pub struct CalculateParlayRequest {
 /// Response from parlay calculation
 #[derive(Debug, Serialize)]
 pub struct ParlayCalculationResponse {
-    pub combined_odds: f64,
+    pub combined_odds: f64, // Decimal
     pub combined_probability: f64,
     pub expected_profit: BigDecimal,
     pub projected_payout: BigDecimal,
