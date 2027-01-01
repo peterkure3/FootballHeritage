@@ -320,18 +320,7 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
                                     .route("/bets/{id}", web::get().to(handlers::betting::get_bet)),
                             ),
                     )
-                    .service(
-                        web::scope("/limits")
-                            .wrap(middleware::jwt_auth::RequireAuth::new(
-                                auth_service_for_app.clone(),
-                            ))
-                            .route("/", web::get().to(handlers::limits::get_limits))
-                            .route("/", web::put().to(handlers::limits::update_limits))
-                            .route(
-                                "/self-exclude",
-                                web::post().to(handlers::limits::self_exclude),
-                            ),
-                    )
+                    .configure(|cfg| handlers::limits::configure(cfg, auth_service_for_app.clone()))
                     .service(
                         web::scope("/user")
                             .wrap(middleware::jwt_auth::RequireAuth::new(
@@ -367,21 +356,7 @@ pub(crate) async fn run_server() -> std::io::Result<()> {
                                 web::get().to(handlers::player_props::get_player_props_by_event),
                             ),
                     )
-                    .service(
-                        web::scope("/parlay")
-                            .route(
-                                "/calculate",
-                                web::post().to(handlers::parlay::calculate_parlay),
-                            )
-                            .route("/save", web::post().to(handlers::parlay::save_parlay))
-                            .route("/saved", web::get().to(handlers::parlay::get_saved_parlays))
-                            .route(
-                                "/history",
-                                web::get().to(handlers::parlay::get_calculation_history),
-                            )
-                            .route("/{id}", web::get().to(handlers::parlay::get_parlay))
-                            .route("/{id}", web::delete().to(handlers::parlay::delete_parlay)),
-                    )
+                    .configure(|cfg| handlers::parlay::configure(cfg, auth_service_for_app.clone()))
                     .service(
                         web::scope("/admin")
                             .configure(features::configure_admin)

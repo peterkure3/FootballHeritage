@@ -70,7 +70,7 @@ const BetHistory = () => {
   const totalWagered = bets?.reduce((sum, bet) => sum + (parseFloat(bet.amount) || 0), 0) || 0;
   const totalWon = bets?.filter(bet =>
     bet.status === 'won' || bet.status === 'settled_won'
-  ).reduce((sum, bet) => sum + (parseFloat(bet.payout || bet.amount * bet.odds) || 0), 0) || 0;
+  ).reduce((sum, bet) => sum + (parseFloat(bet.payout) || 0), 0) || 0;
   const netProfit = totalWon - totalWagered;
 
   return (

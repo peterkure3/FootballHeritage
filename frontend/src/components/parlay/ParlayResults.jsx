@@ -1,4 +1,5 @@
 import { Save, TrendingUp, AlertTriangle } from "lucide-react";
+import { decimalToAmerican, formatAmerican } from "../../utils/odds.mjs";
 
 /**
  * Single Responsibility: Display parlay calculation results
@@ -39,7 +40,7 @@ const ParlayResults = ({ result, onSave }) => {
         </div>
 
         <div className="space-y-3">
-          <ResultRow label="Combined Odds" value={`${result.combined_odds > 0 ? '+' : ''}${result.combined_odds.toFixed(0)}`} />
+          <ResultRow label="Combined Odds" value={formatAmerican(decimalToAmerican(result.combined_odds))} />
           <ResultRow label="Win Probability" value={`${(result.combined_probability * 100).toFixed(2)}%`} />
           <ResultRow 
             label="Projected Payout" 

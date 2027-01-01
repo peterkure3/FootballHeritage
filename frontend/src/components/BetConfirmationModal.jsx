@@ -1,5 +1,6 @@
 import { memo, useState } from 'react';
 import { usePlaceBet } from '../hooks/useBetting';
+import { americanPayout, formatAmerican } from '../utils/odds.mjs';
 import useBettingStore from '../stores/bettingStore';
 import { betSchema, safeParse } from '../utils/validation';
 import { sanitize } from '../utils/api';
@@ -79,9 +80,7 @@ const BetConfirmationModal = memo(({ isOpen, onClose, betDetails }) => {
   // Calculate potential payout
   const calculatePayout = () => {
     if (!betAmount || !betDetails?.odds) return 0;
-    const amount = parseFloat(betAmount) || 0;
-    const odds = parseFloat(betDetails.odds) || 0;
-    return (amount * odds).toFixed(2);
+    return americanPayout(betAmount, betDetails.odds).toFixed(2);
   };
 
   // Handle bet placement
@@ -177,7 +176,7 @@ const BetConfirmationModal = memo(({ isOpen, onClose, betDetails }) => {
               </div>
               <div>
                 <span className="text-heritage-muted">Odds:</span>
-                <span className="text-green-700 font-bold ml-2">{betDetails.odds}x</span>
+                <span className="text-green-700 font-bold ml-2">{formatAmerican(betDetails.odds)}</span>
               </div>
             </div>
           </div>
@@ -320,7 +319,7 @@ const BetConfirmationModal = memo(({ isOpen, onClose, betDetails }) => {
               </div>
               <div className="flex justify-between">
                 <span className="text-heritage-muted">Odds:</span>
-                <span className="text-heritage-ink font-semibold">{betDetails.odds}x</span>
+                <span className="text-heritage-ink font-semibold">{formatAmerican(betDetails.odds)}</span>
               </div>
               <div className="border-t border-card-border pt-2 flex justify-between">
                 <span className="text-heritage-muted">Potential Payout:</span>

@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../utils/api';
 import useAuthStore from '../stores/authStore';
 import useBettingStore from '../stores/bettingStore';
+import { americanPayout, normalizeBets } from '../utils/odds.mjs';
 import toast from 'react-hot-toast';
 
 /**
@@ -102,7 +103,7 @@ export const usePlaceBet = () => {
       queryClient.invalidateQueries(['betsHistory']);
 
       // Show success message with potential payout
-      const potentialPayout = (variables.amount * variables.odds).toFixed(2);
+      const potentialPayout = americanPayout(variables.amount, variables.odds).toFixed(2);
       toast.success(
         `Bet placed! $${variables.amount} on ${variables.type}. Potential payout: $${potentialPayout}`,
         { duration: 4000 }
@@ -125,7 +126,7 @@ export const useBetsHistory = () => {
   return useQuery({
     queryKey: ['betsHistory'],
     queryFn: async () => {
-      const bets = await api.getBetsHistory();
+      const bets = normalizeBets(await api.getBetsHistory());
       setBetsHistory(bets);
       return bets;
     },

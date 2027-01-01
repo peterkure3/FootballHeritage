@@ -591,3 +591,7 @@ mod integration_tests;
 #[cfg(test)]
 #[path = "financial_tests.rs"]
 mod financial_tests;
+
+#[cfg(test)]
+#[path = "betting_tests.rs"]
+mod betting_tests;

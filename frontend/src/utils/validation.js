@@ -129,7 +129,11 @@ export const betSchema = z.object({
       { message: "Amount must have at most 2 decimal places" },
     ),
 
-  odds: z.number().positive("Odds must be positive"),
+  odds: z
+    .number()
+    .refine((val) => Math.abs(val) >= 100, {
+      message: "Odds must be American, such as -110 or +150",
+    }),
 
   type: z.enum(["moneyline", "spread", "over_under"], {
     errorMap: () => ({ message: "Invalid bet type" }),

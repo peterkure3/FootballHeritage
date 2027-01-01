@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "react-hot-toast";
 import { tokenManager, API_BASE_URL } from "../utils/api";
+import { parlayPayload } from "../utils/odds.mjs";
 
 /**
  * Single Responsibility: Handle parlay calculation business logic
@@ -25,29 +26,7 @@ export const useParlayCalculator = () => {
 
     setLoading(true);
     try {
-      // Convert numeric match IDs to UUID format for backend compatibility
-      const toUuid = (id) => {
-        if (!id) return "00000000-0000-0000-0000-000000000000";
-        // If already a valid UUID format, return as-is
-        if (typeof id === 'string' && id.includes('-') && id.length === 36) {
-          return id;
-        }
-        // Convert numeric ID to padded UUID format
-        const numStr = String(id).padStart(12, '0');
-        return `00000000-0000-0000-0000-${numStr}`;
-      };
-
-      const payload = {
-        bets: validBets.map(bet => ({
-          event_id: toUuid(bet.event_id),
-          team: bet.team,
-          odds: parseFloat(bet.odds),
-          win_prob: bet.win_prob ? parseFloat(bet.win_prob) : null,
-          bet_type: bet.bet_type,
-          selection: bet.selection,
-        })),
-        stake: parseFloat(stake),
-      };
+      const payload = parlayPayload(validBets, stake);
 
       const response = await fetch(`${API_BASE_URL}/parlay/calculate`, {
         method: "POST",
@@ -90,28 +69,7 @@ export const useParlayCalculator = () => {
     }
 
     try {
-      // Convert numeric match IDs to UUID format for backend compatibility
-      const toUuid = (id) => {
-        if (!id) return "00000000-0000-0000-0000-000000000000";
-        if (typeof id === 'string' && id.includes('-') && id.length === 36) {
-          return id;
-        }
-        const numStr = String(id).padStart(12, '0');
-        return `00000000-0000-0000-0000-${numStr}`;
-      };
-
-      const payload = {
-        name,
-        bets: bets.map(bet => ({
-          event_id: toUuid(bet.event_id),
-          team: bet.team,
-          odds: parseFloat(bet.odds),
-          win_prob: bet.win_prob ? parseFloat(bet.win_prob) : null,
-          bet_type: bet.bet_type,
-          selection: bet.selection,
-        })),
-        stake: parseFloat(stake),
-      };
+      const payload = { name, ...parlayPayload(bets, stake) };
 
       const response = await fetch(`${API_BASE_URL}/parlay/save`, {
         method: "POST",
@@ -122,12 +80,15 @@ export const useParlayCalculator = () => {
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) throw new Error("Failed to save");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error?.message || "Failed to save parlay");
+      }
 
       toast.success("Parlay saved successfully!");
       return true;
-    } catch {
-      toast.error("Failed to save parlay");
+    } catch (error) {
+      toast.error(error.message || "Failed to save parlay");
       return false;
     }
   };

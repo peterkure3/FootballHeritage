@@ -181,7 +181,7 @@ const OddsRow = memo(({ event, onBetClick }) => {
             <h4 className="text-heritage-muted text-xs font-semibold mb-2 uppercase">Spread</h4>
             <div className="space-y-2">
               <button
-                onClick={() => handleBetClick('spread', event.spread_odds_home || 1.91)}
+                onClick={() => handleBetClick('spread', event.spread_odds_home || -110)}
                 className={getButtonStyles('spread_home')}
                 disabled={!isPending}
                 data-testid="bet-spread-home"
@@ -192,7 +192,7 @@ const OddsRow = memo(({ event, onBetClick }) => {
                 </div>
               </button>
               <button
-                onClick={() => handleBetClick('spread', event.spread_odds_away || 1.91)}
+                onClick={() => handleBetClick('spread', event.spread_odds_away || -110)}
                 className={getButtonStyles('spread_away')}
                 disabled={!isPending}
                 data-testid="bet-spread-away"
@@ -212,7 +212,7 @@ const OddsRow = memo(({ event, onBetClick }) => {
             <h4 className="text-heritage-muted text-xs font-semibold mb-2 uppercase">Total Points</h4>
             <div className="space-y-2">
               <button
-                onClick={() => handleBetClick('over_under', event.over_odds || 1.91)}
+                onClick={() => handleBetClick('over_under', event.over_odds || -110)}
                 className={getButtonStyles('over')}
                 disabled={!isPending}
                 data-testid="bet-over"
@@ -223,7 +223,7 @@ const OddsRow = memo(({ event, onBetClick }) => {
                 </div>
               </button>
               <button
-                onClick={() => handleBetClick('over_under', event.under_odds || 1.91)}
+                onClick={() => handleBetClick('over_under', event.under_odds || -110)}
                 className={getButtonStyles('under')}
                 disabled={!isPending}
                 data-testid="bet-under"
