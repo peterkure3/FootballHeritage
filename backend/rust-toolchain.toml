@@ -1,0 +1,5 @@
+# sqlx 0.7.4 does not compile on Rust 1.100. Remove this pin with the sqlx upgrade.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

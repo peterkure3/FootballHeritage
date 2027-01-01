@@ -7,6 +7,7 @@ import { useFixtures, formatDate, type Fixture } from "./services";
 import { DataState, Dialog } from "./ui";
 import { usePreferences } from "./preferences";
 import { useState } from "react";
+import SportSchedule from './SportSchedule';
 export function MatchCard({ match }: { match: Fixture }) {
   return (
     <Link
@@ -235,6 +236,7 @@ export default function SportPage() {
       </AppShell>
     );
   if (section === "home") return <HomePage sport={sport} />;
+  if (section === "schedule") return <SportSchedule key={sport} sport={sport} />;
   if (section === "scores" || section === "schedule")
     return <FixturesPage sport={sport} section={section} />;
   if (section === "teams") return <TeamsPage key={sport} sport={sport} />;
@@ -273,11 +275,11 @@ export default function SportPage() {
               imply model support.
             </p>
             <div className="fh-link-grid">
-              <Link to="/predictions">Match predictions →</Link>
-              <Link to="/intelligence/devigged-odds">Devigged odds →</Link>
-              <Link to="/intelligence/ev-bets">Expected value →</Link>
-              <Link to="/intelligence/arbitrage">Arbitrage →</Link>
-              <Link to="/player-props">Player props →</Link>
+              <Link to={`/ai-picks/intelligence/${slug(sport)}/predictions`}>Match predictions →</Link>
+              <Link to={`/ai-picks/intelligence/${slug(sport)}/devigged-odds`}>De-vigged odds →</Link>
+              <Link to={`/ai-picks/intelligence/${slug(sport)}/ev-bets`}>Expected value →</Link>
+              <Link to={`/ai-picks/intelligence/${slug(sport)}/arbitrage`}>Arbitrage →</Link>
+              <Link to={`/ai-picks/intelligence/${slug(sport)}/player-props`}>Player props →</Link>
               <Link to="/college">College sports →</Link>
             </div>
           </>

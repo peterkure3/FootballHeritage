@@ -19,6 +19,5 @@
 
 ## Integration Points
 - Pipeline writes predictions and odds data to shared database
-- Backend serves as the single API gateway for frontend and chatbot
-- Chatbot accesses prediction data via backend API
+- Backend serves as the single API gateway for frontend
 - Frontend consumes REST APIs and WebSocket for real-time odds updates

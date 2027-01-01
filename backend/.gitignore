@@ -119,7 +119,6 @@ master.key
 
 # Docker
 docker-compose.override.yml
-.dockerignore
 
 # Node modules (if any frontend tools)
 node_modules/
@@ -296,3 +295,6 @@ grafana_data/
 # Personal notes
 NOTES.md
 TODO.personal.md
+
+.vercel
+.env*

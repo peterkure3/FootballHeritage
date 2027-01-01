@@ -3,36 +3,38 @@ Transform raw JSON/CSV data into processed Parquet files.
 Normalize data, engineer features, and prepare for database loading.
 """
 
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 sys.path.append(str(Path(__file__).parent.parent))
 
 from config import (
     FOOTBALL_DATA_ORG_DIR,
-    THE_ODDS_API_DIR,
     HISTORICAL_CSV_DIR,
-    PROCESSED_DATA_DIR,
-    NBA_DATA_DIR,
-    TEAM_FORM_WINDOW,
     LOG_LEVEL,
+    NBA_DATA_DIR,
+    PROCESSED_DATA_DIR,
+    TEAM_FORM_WINDOW,
+    THE_ODDS_API_DIR,
 )
+from models.data import canonical_matches, historical_frames, merge_prematch_odds
+
+from etl.identities import latest_fixtures
 from etl.utils import (
-    setup_logger,
-    load_json,
     ensure_dir,
-    get_timestamp_str,
+    load_json,
+    setup_logger,
 )
 
 logger = setup_logger(__name__, LOG_LEVEL)
 
 
-def normalize_football_data_org_matches(json_files: List[Path]) -> pd.DataFrame:
+def normalize_football_data_org_matches(json_files: list[Path]) -> pd.DataFrame:
     """
     Normalize football-data.org match JSON files to DataFrame.
     
@@ -44,7 +46,7 @@ def normalize_football_data_org_matches(json_files: List[Path]) -> pd.DataFrame:
     """
     all_matches = []
     
-    for json_file in json_files:
+    for json_file in sorted(json_files):
         try:
             data = load_json(json_file)
             matches = data.get("matches", [])
@@ -52,6 +54,7 @@ def normalize_football_data_org_matches(json_files: List[Path]) -> pd.DataFrame:
             for match in matches:
                 normalized = {
                     "match_id": match.get("id"),
+                    "last_update": match.get("lastUpdated"),
                     "competition": match.get("competition", {}).get("name"),
                     "season": match.get("season", {}).get("startDate"),
                     "date": match.get("utcDate"),
@@ -79,14 +82,16 @@ def normalize_football_data_org_matches(json_files: List[Path]) -> pd.DataFrame:
                 all_matches.append(normalized)
         
         except Exception as e:
-            logger.error(f"Error processing {json_file}: {str(e)}")
+            if os.getenv('FH_INCREMENTAL_TRANSFORM', '').lower() == 'true':
+                raise
+            logger.error(f"Error processing {json_file}: {e!s}")
     
     df = pd.DataFrame(all_matches)
     logger.info(f"Normalized {len(df)} matches from football-data.org")
-    return df
+    return latest_fixtures(df, "match_id")
 
 
-def normalize_the_odds_api_odds(json_files: List[Path]) -> pd.DataFrame:
+def normalize_the_odds_api_odds(json_files: list[Path]) -> pd.DataFrame:
     """
     Normalize The Odds API odds JSON files to DataFrame.
     
@@ -123,7 +128,7 @@ def normalize_the_odds_api_odds(json_files: List[Path]) -> pd.DataFrame:
                                 "away_team": away_team,
                                 "commence_time": commence_time,
                                 "bookmaker": bookmaker_name,
-                                "updated_at": fetched_at,
+                                "updated_at": market.get("last_update") or fetched_at,
                             }
                             
                             for outcome in outcomes:
@@ -140,7 +145,9 @@ def normalize_the_odds_api_odds(json_files: List[Path]) -> pd.DataFrame:
                             all_odds.append(odds_dict)
         
         except Exception as e:
-            logger.error(f"Error processing {json_file}: {str(e)}")
+            if os.getenv('FH_INCREMENTAL_TRANSFORM', '').lower() == 'true':
+                raise
+            logger.error(f"Error processing {json_file}: {e!s}")
     
     df = pd.DataFrame(all_odds)
     logger.info(f"Normalized {len(df)} odds records from The Odds API")
@@ -154,27 +161,8 @@ def load_historical_csvs() -> pd.DataFrame:
     Returns:
         Combined DataFrame from all CSVs
     """
-    csv_files = list(HISTORICAL_CSV_DIR.glob("*.csv"))
-    
-    if not csv_files:
-        logger.warning("No historical CSV files found")
-        return pd.DataFrame()
-    
-    dfs = []
-    for csv_file in csv_files:
-        try:
-            df = pd.read_csv(csv_file)
-            df["data_source"] = "historical_csv"
-            dfs.append(df)
-        except Exception as e:
-            logger.error(f"Error loading {csv_file}: {str(e)}")
-    
-    if dfs:
-        combined = pd.concat(dfs, ignore_index=True)
-        logger.info(f"Loaded {len(combined)} records from {len(dfs)} CSV files")
-        return combined
-    
-    return pd.DataFrame()
+    frames = historical_frames(HISTORICAL_CSV_DIR)
+    return canonical_matches(frames) if frames else pd.DataFrame()
 
 
 def calculate_team_form(df: pd.DataFrame, window: int = TEAM_FORM_WINDOW) -> pd.DataFrame:
@@ -213,7 +201,7 @@ def calculate_team_form(df: pd.DataFrame, window: int = TEAM_FORM_WINDOW) -> pd.
         
         for idx in team_matches.index:
             # Get previous N matches
-            prev_matches = team_matches[team_matches["date"] < df.loc[idx, "date"]].tail(window)
+            prev_matches = team_matches[(team_matches["date"] < df.loc[idx, "date"]) & team_matches["result"].notna()].tail(window)
             
             if len(prev_matches) == 0:
                 continue
@@ -223,7 +211,7 @@ def calculate_team_form(df: pd.DataFrame, window: int = TEAM_FORM_WINDOW) -> pd.
             losses = 0
             
             for _, match in prev_matches.iterrows():
-                if match["result"] is None:
+                if pd.isna(match["result"]):
                     continue
                 
                 if match["home_team"] == team:
@@ -284,7 +272,7 @@ def calculate_goal_difference(df: pd.DataFrame, window: int = TEAM_FORM_WINDOW) 
             continue
         
         for idx in team_matches.index:
-            prev_matches = team_matches[team_matches["date"] < df.loc[idx, "date"]].tail(window)
+            prev_matches = team_matches[(team_matches["date"] < df.loc[idx, "date"]) & team_matches["result"].notna()].tail(window)
             
             if len(prev_matches) == 0:
                 continue
@@ -325,29 +313,7 @@ def merge_odds_with_matches(matches_df: pd.DataFrame, odds_df: pd.DataFrame) -> 
     Returns:
         Merged DataFrame
     """
-    if odds_df.empty:
-        logger.warning("No odds data to merge")
-        return matches_df
-    
-    # Group odds by match and calculate average
-    avg_odds = odds_df.groupby(["home_team", "away_team"]).agg({
-        "home_win": "mean",
-        "draw": "mean",
-        "away_win": "mean",
-    }).reset_index()
-    
-    # Merge with matches
-    merged = matches_df.merge(
-        avg_odds,
-        on=["home_team", "away_team"],
-        how="left"
-    )
-    
-    # Calculate odds spread
-    merged["odds_spread"] = merged["home_win"] - merged["away_win"]
-    
-    logger.info(f"Merged odds data with {len(merged)} matches")
-    return merged
+    return merge_prematch_odds(matches_df, odds_df)
 
 
 def transform_data():
@@ -379,7 +345,8 @@ def transform_data():
     historical_data = load_historical_csvs()
     
     # Combine all match data
-    all_matches = pd.concat([football_matches, historical_data], ignore_index=True)
+    frames = [historical_data, football_matches]
+    all_matches = canonical_matches(frames) if any(not f.empty for f in frames) else pd.DataFrame()
     
     if not all_matches.empty:
         # Calculate features
@@ -407,7 +374,7 @@ def transform_data():
     
     # Process NBA data
     logger.info("Processing NBA data...")
-    nba_result = transform_nba_data()
+    transform_nba_data()
     
     logger.info("Data transformation completed")
 
@@ -415,9 +382,40 @@ def transform_data():
 def main() -> None:
     """Main entry point."""
     try:
-        transform_data()
-    except Exception as e:
-        logger.error(f"Transformation failed: {str(e)}", exc_info=True)
+        if os.getenv('FH_INCREMENTAL_TRANSFORM', '').lower() == 'true':
+            from importlib.metadata import version
+
+            from etl.incremental import run_checkpointed
+            base = Path(__file__).resolve().parents[1]
+
+            def inputs():
+                return [*FOOTBALL_DATA_ORG_DIR.glob('matches_*.json'),
+                        *THE_ODDS_API_DIR.glob('odds_*.json'),
+                        *HISTORICAL_CSV_DIR.glob('*.csv'),
+                        *NBA_DATA_DIR.glob('nba_odds_*.json'),
+                        *NBA_DATA_DIR.glob('nba_scores_*.json'),
+                        *base.joinpath('etl').glob('*.py'),
+                        *base.joinpath('models').glob('*.py'), base / 'config.py']
+
+            def outputs():
+                # The loader consumes the latest artifact of each kind. Do not
+                # rehash years of old processed backups to verify a checkpoint.
+                latest = [max(PROCESSED_DATA_DIR.glob(pattern), default=None)
+                          for pattern in ('matches_processed_*.parquet',
+                                          'nba_odds_processed_*.parquet',
+                                          'nba_scores_processed_*.parquet')]
+                return [path for path in latest if path is not None]
+
+            changed = run_checkpointed(
+                PROCESSED_DATA_DIR / '.transform-checkpoint.json', inputs,
+                outputs,
+                transform_data,
+                f'v1:form={TEAM_FORM_WINDOW}:pandas={pd.__version__}:numpy={np.__version__}:arrow={version("pyarrow")}')
+            logger.info('Transform checkpoint: %s', 'processed' if changed else 'unchanged, verified outputs')
+        else:
+            transform_data()
+    except Exception:
+        logger.exception("Transformation failed")
         sys.exit(1)
 
 

@@ -41,7 +41,7 @@ Read `shared/HANDOVER.md` in full now — it is the judgment layer that compleme
 - Admin bet-settlement routes are commented out in backend main.rs — bets can be
   placed but not settled via API.
 - RoleSwitcher.jsx is cosmetic; real authz = backend is_admin/is_super_admin only.
-- Chatbot RAG tables exist in no database (SQL preserved in chatbot/sql/).
+- The Node chatbot app was removed 2026-12-25; chat runs in backend/src/rag.rs.
 - Open severity-1: rotate Admin123!, purge hash-bearing SQL from git history.
 - sqlx 0.7.4 has future-incompat warnings; plan the 0.8 upgrade.
 

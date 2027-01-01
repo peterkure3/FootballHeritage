@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Optional, Union, Set
 
 import pandas as pd
 from colorama import init, Fore, Style
-from sqlalchemy import create_engine, text, inspect
+from sqlalchemy import create_engine, text, inspect, Integer
 from sqlalchemy.exc import SQLAlchemyError, ProgrammingError
 
 # Initialize colorama
@@ -26,6 +26,9 @@ from config import (
     LOG_LEVEL,
     NBA_DATA_DIR
 )
+
+# Older quotes come from a stale file, not from today's fetch.
+MAXIMUM_QUOTE_AGE = pd.Timedelta(days=7)
 
 LOGS_DIR = Path(__file__).resolve().parent.parent / "logs"
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -243,7 +246,7 @@ def get_db_engine():
     Returns:
         SQLAlchemy engine
     """
-    engine = create_engine(DATABASE_URI)
+    engine = create_engine(DATABASE_URI, connect_args={"options": "-c timezone=UTC"})
     ensure_schema_exists(engine)
     return engine
 
@@ -277,7 +280,7 @@ def prepare_dataframe(df: pd.DataFrame, id_column: str, date_columns: list = Non
     if date_columns:
         for col in date_columns:
             if col in df.columns:
-                df[col] = pd.to_datetime(df[col], errors='coerce')
+                df[col] = pd.to_datetime(df[col], errors='coerce', utc=True).dt.tz_localize(None)
     
     return df
 
@@ -319,6 +322,12 @@ def upsert_matches(df: pd.DataFrame, engine) -> None:
     if df_to_load.empty:
         logger.warning("No valid matches data to load after processing")
         return
+
+    # Upcoming-only batches contain no scores; pandas otherwise infers TEXT.
+    score_types = {name: Integer() for name in ['home_score', 'away_score']
+                   if name in df_to_load.columns}
+    for name in score_types:
+        df_to_load[name] = pd.to_numeric(df_to_load[name], errors='raise').astype('Int64')
     
     try:
         with engine.begin() as conn:
@@ -328,7 +337,8 @@ def upsert_matches(df: pd.DataFrame, engine) -> None:
                 conn,
                 if_exists="replace",
                 index=False,
-                method="multi"
+                method="multi",
+                dtype=score_types,
             )
             
             # Build column list for upsert
@@ -347,7 +357,7 @@ def upsert_matches(df: pd.DataFrame, engine) -> None:
                 batch = df_to_load.iloc[i:i+batch_size]
                 
                 # Create a temp table for this batch
-                batch.to_sql("matches_temp_batch", conn, if_exists="replace", index=False)
+                batch.to_sql("matches_temp_batch", conn, if_exists="replace", index=False, dtype=score_types)
                 
                 # Execute upsert for this batch
                 upsert_query = text(f"""
@@ -373,9 +383,19 @@ def upsert_matches(df: pd.DataFrame, engine) -> None:
         raise
 
 
+def parse_quote_times(values: pd.Series) -> pd.Series:
+    """Parse ISO times and the fetcher's ``20251026_123906`` stamps as naive UTC."""
+    compact = pd.to_datetime(values, format="%Y%m%d_%H%M%S", utc=True, errors="coerce")
+    iso = pd.to_datetime(values.where(compact.isna()), format="mixed", utc=True, errors="coerce")
+    return compact.fillna(iso).dt.tz_localize(None)
+
+
 def upsert_odds(df: pd.DataFrame, engine) -> None:
     """
-    Upsert odds data into database.
+    Insert recent quotes that are not stored yet, so repeated loads are harmless.
+
+    Quotes without a usable time, or older than MAXIMUM_QUOTE_AGE, are skipped:
+    the loader always picks the newest file, however old that file is.
     
     Args:
         df: DataFrame with odds data
@@ -388,19 +408,15 @@ def upsert_odds(df: pd.DataFrame, engine) -> None:
     # Prepare data
     df_to_load = df.copy()
     
-    # Map match by home_team and away_team to get match_id
-    # This is a simplified approach - in production, you'd need better matching logic
+    # Require an unambiguous fixture day and canonical team identities.
     try:
         with engine.begin() as conn:
             # Get match IDs
-            matches = pd.read_sql("SELECT match_id, home_team, away_team FROM matches", conn)
+            matches = pd.read_sql("SELECT match_id, date, home_team, away_team FROM matches WHERE sport_type = 'football'", conn)
             
             # Merge to get match_id
-            df_to_load = df_to_load.merge(
-                matches[["match_id", "home_team", "away_team"]],
-                on=["home_team", "away_team"],
-                how="inner"
-            )
+            from models.data import match_odds_to_fixtures
+            df_to_load = match_odds_to_fixtures(matches, df_to_load)
             
             if df_to_load.empty:
                 logger.warning("No matching matches found for odds data")
@@ -410,11 +426,31 @@ def upsert_odds(df: pd.DataFrame, engine) -> None:
             odds_columns = ["match_id", "bookmaker", "home_win", "draw", "away_win", "updated_at"]
             df_to_load = df_to_load[[col for col in odds_columns if col in df_to_load.columns]]
             
-            # Convert timestamp
-            if "updated_at" in df_to_load.columns:
-                df_to_load["updated_at"] = pd.to_datetime(df_to_load["updated_at"], errors="coerce")
+            if "updated_at" not in df_to_load.columns:
+                logger.warning("Skipped odds without a quote time")
+                return
             
-            # Insert odds (no conflict resolution needed as id is SERIAL)
+            matched = len(df_to_load)
+            cutoff = (pd.Timestamp.now(tz="UTC") - MAXIMUM_QUOTE_AGE).tz_localize(None)
+            df_to_load = df_to_load.assign(updated_at=parse_quote_times(df_to_load["updated_at"]))
+            df_to_load = df_to_load[df_to_load["updated_at"] >= cutoff]  # Also drops missing times.
+            
+            # Same identity as the other odds writers.
+            identity = ["match_id", "bookmaker", "updated_at"]
+            df_to_load = df_to_load.drop_duplicates(identity, keep="last")
+            if not df_to_load.empty:
+                stored = pd.read_sql(
+                    text("SELECT match_id, bookmaker, updated_at FROM odds WHERE updated_at >= :cutoff"),
+                    conn, params={"cutoff": cutoff.to_pydatetime()}, parse_dates=["updated_at"])
+                known = pd.MultiIndex.from_frame(stored[identity])
+                df_to_load = df_to_load[~pd.MultiIndex.from_frame(df_to_load[identity]).isin(known)]
+            
+            skipped = matched - len(df_to_load)
+            if skipped:
+                logger.info(f"Skipped {skipped} old, undated or already stored odds records")
+            if df_to_load.empty:
+                return
+            
             df_to_load.to_sql(
                 "odds",
                 conn,

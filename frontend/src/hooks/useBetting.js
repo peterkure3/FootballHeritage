@@ -41,7 +41,7 @@ export const useOdds = () => {
       });
     },
     staleTime: 10000, // 10 seconds - data considered fresh
-    refetchInterval: 15000, // Refetch every 15 seconds for real-time odds
+    refetchInterval: 60000, // Collected odds change every few hours
     retry: 3,
     onError: (error) => {
       toast.error(`Failed to fetch odds: ${error.message}`);

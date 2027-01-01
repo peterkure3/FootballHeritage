@@ -92,17 +92,6 @@ pub struct UpdateUserStatusRequest {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct UpdateUserLimitsRequest {
-    pub daily_loss_limit: Option<f64>,
-    pub weekly_loss_limit: Option<f64>,
-    pub monthly_loss_limit: Option<f64>,
-    pub daily_bet_limit: Option<i32>,
-    pub weekly_bet_limit: Option<i32>,
-    pub monthly_bet_limit: Option<i32>,
-    pub max_single_bet: Option<f64>,
-}
-
 // ============================================================================
 // HANDLERS
 // ============================================================================
@@ -129,8 +118,8 @@ pub async fn list_users(
     };
 
     let page = query.page.unwrap_or(1).max(1);
-    let limit = query.limit.unwrap_or(20).min(100); // Max 100 per page
-    let offset = (page - 1) * limit;
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let offset = (page - 1).saturating_mul(limit);
 
     // Build dynamic query
     let mut sql = String::from(
@@ -154,40 +143,41 @@ pub async fn list_users(
         "#,
     );
 
-    // Add filters
-    if let Some(status) = &query.status {
-        match status.as_str() {
-            "active" => sql.push_str(" AND u.is_active = true AND u.locked_until IS NULL"),
-            "suspended" => sql.push_str(" AND u.is_active = false"),
-            "locked" => sql.push_str(" AND u.locked_until > NOW()"),
-            _ => {}
-        }
-    }
-
-    if let Some(role) = &query.role {
-        sql.push_str(&format!(" AND u.role = '{}'", role));
-    }
-
-    if let Some(verified) = query.verified {
-        sql.push_str(&format!(" AND u.is_verified = {}", verified));
-    }
-
-    if let Some(search) = &query.search {
-        sql.push_str(&format!(
-            " AND (u.email ILIKE '%{}%' OR u.first_name ILIKE '%{}%' OR u.last_name ILIKE '%{}%')",
-            search, search, search
-        ));
-    }
+    let filters = r#"
+        AND ($1::text IS NULL OR CASE $1
+            WHEN 'active' THEN u.is_active = true AND (u.locked_until IS NULL OR u.locked_until <= NOW())
+            WHEN 'suspended' THEN u.is_active = false
+            WHEN 'locked' THEN u.locked_until > NOW()
+            ELSE true END)
+        AND ($2::text IS NULL OR u.role = $2)
+        AND ($3::boolean IS NULL OR u.is_verified = $3)
+        AND ($4::text IS NULL OR u.email ILIKE $4 OR u.first_name ILIKE $4 OR u.last_name ILIKE $4)
+    "#;
+    let role = query.role.as_deref().filter(|value| !value.is_empty());
+    let search = query
+        .search
+        .as_ref()
+        .filter(|value| !value.is_empty())
+        .map(|value| format!("%{}%", value));
+    sql.push_str(filters);
 
     sql.push_str(" GROUP BY u.id");
 
     // Add sorting
-    let sort_by = query.sort_by.as_deref().unwrap_or("created_at");
-    let sort_order = query.sort_order.as_deref().unwrap_or("desc");
-    sql.push_str(&format!(" ORDER BY u.{} {}", sort_by, sort_order));
+    let sort_by = match query.sort_by.as_deref() {
+        Some("last_login") => "u.last_login",
+        Some("total_bets") => "total_bets",
+        _ => "u.created_at",
+    };
+    let sort_order = if query.sort_order.as_deref() == Some("asc") {
+        "ASC"
+    } else {
+        "DESC"
+    };
+    sql.push_str(&format!(" ORDER BY {} {}", sort_by, sort_order));
 
     // Add pagination
-    sql.push_str(&format!(" LIMIT {} OFFSET {}", limit, offset));
+    sql.push_str(" LIMIT $5 OFFSET $6");
 
     // Execute query
     let users_result = sqlx::query_as::<
@@ -207,6 +197,12 @@ pub async fn list_users(
             BigDecimal,
         ),
     >(&sql)
+    .bind(query.status.as_deref())
+    .bind(role)
+    .bind(query.verified)
+    .bind(&search)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool.get_ref())
     .await;
 
@@ -237,11 +233,23 @@ pub async fn list_users(
     };
 
     // Get total count
-    let count_result = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
+    let count_sql = format!("SELECT COUNT(*) FROM users u WHERE 1=1 {}", filters);
+    let count_result = sqlx::query_scalar::<_, i64>(&count_sql)
+        .bind(query.status.as_deref())
+        .bind(role)
+        .bind(query.verified)
+        .bind(&search)
         .fetch_one(pool.get_ref())
         .await;
 
-    let total = count_result.unwrap_or(0);
+    let total = match count_result {
+        Ok(total) => total,
+        Err(error) => {
+            eprintln!("Error counting users: {}", error);
+            return HttpResponse::InternalServerError()
+                .json(serde_json::json!({"error": "Failed to count users"}));
+        }
+    };
     let total_pages = (total as f64 / limit as f64).ceil() as i64;
 
     // Log admin action
@@ -401,7 +409,7 @@ pub async fn get_user_details(
  * PUT /api/v1/admin/users/:id/status
  *
  * Suspend or activate a user account
- * Requires: admin or superadmin role
+ * Requires: admin role, or superadmin when the account is an administrator
  */
 pub async fn update_user_status(
     pool: web::Data<PgPool>,
@@ -419,48 +427,21 @@ pub async fn update_user_status(
     };
 
     let user_id = user_id.into_inner();
-
-    // Update user status
-    let result = sqlx::query!(
-        "UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2",
-        body.is_active,
-        user_id
+    let active = body.is_active;
+    match change_account(
+        pool.get_ref(),
+        &admin_claims.sub,
+        user_id,
+        AccountChange::Active(active),
+        serde_json::json!({ "reason": body.reason }),
     )
-    .execute(pool.get_ref())
-    .await;
-
-    match result {
-        Ok(_) => {
-            // Log admin action
-            let action = if body.is_active {
-                "activate_user"
-            } else {
-                "suspend_user"
-            };
-
-            log_admin_action(
-                pool.get_ref(),
-                admin_claims.sub.parse().unwrap(),
-                action,
-                Some("user"),
-                Some(user_id),
-                Some(serde_json::json!({
-                    "reason": body.reason
-                })),
-            )
-            .await;
-
-            HttpResponse::Ok().json(serde_json::json!({
-                "success": true,
-                "message": format!("User {} successfully", if body.is_active { "activated" } else { "suspended" })
-            }))
-        }
-        Err(e) => {
-            eprintln!("Error updating user status: {}", e);
-            HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "Failed to update user status"
-            }))
-        }
+    .await
+    {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({
+            "success": true,
+            "message": format!("User {} successfully", if active { "activated" } else { "suspended" })
+        })),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -468,7 +449,7 @@ pub async fn update_user_status(
  * PUT /api/v1/admin/users/:id/verify
  *
  * Verify a user account
- * Requires: admin or superadmin role
+ * Requires: admin role, or superadmin when the account is an administrator
  */
 pub async fn verify_user(
     pool: web::Data<PgPool>,
@@ -484,44 +465,144 @@ pub async fn verify_user(
         }
     };
 
-    let user_id = user_id.into_inner();
-
-    let result = sqlx::query!(
-        "UPDATE users SET is_verified = true, updated_at = NOW() WHERE id = $1",
-        user_id
+    match change_account(
+        pool.get_ref(),
+        &admin_claims.sub,
+        user_id.into_inner(),
+        AccountChange::Verified,
+        serde_json::Value::Null,
     )
-    .execute(pool.get_ref())
-    .await;
-
-    match result {
-        Ok(_) => {
-            log_admin_action(
-                pool.get_ref(),
-                admin_claims.sub.parse().unwrap(),
-                "verify_user",
-                Some("user"),
-                Some(user_id),
-                None,
-            )
-            .await;
-
-            HttpResponse::Ok().json(serde_json::json!({
-                "success": true,
-                "message": "User verified successfully"
-            }))
-        }
-        Err(e) => {
-            eprintln!("Error verifying user: {}", e);
-            HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "Failed to verify user"
-            }))
-        }
+    .await
+    {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({
+            "success": true,
+            "message": "User verified successfully"
+        })),
+        Err(error) => error.into_response(),
     }
 }
 
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
+
+#[derive(Clone, Copy)]
+enum AccountChange {
+    Active(bool),
+    Verified,
+}
+
+#[derive(Debug)]
+enum AccountError {
+    Forbidden,
+    NotFound,
+    LastSuperadmin,
+    Storage,
+}
+
+impl From<sqlx::Error> for AccountError {
+    fn from(error: sqlx::Error) -> Self {
+        // protect_last_superadmin() raises P0001 for this table.
+        if error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .is_some_and(|code| code == "P0001")
+        {
+            return Self::LastSuperadmin;
+        }
+        tracing::error!(%error, "Account change failed");
+        Self::Storage
+    }
+}
+
+impl AccountError {
+    fn into_response(self) -> HttpResponse {
+        let (mut response, message) = match self {
+            Self::Forbidden => (
+                HttpResponse::Forbidden(),
+                "Only a superadmin can change an administrator account",
+            ),
+            Self::NotFound => (HttpResponse::NotFound(), "User not found"),
+            Self::LastSuperadmin => (
+                HttpResponse::Conflict(),
+                "The last active superadmin cannot be suspended",
+            ),
+            Self::Storage => (
+                HttpResponse::InternalServerError(),
+                "Failed to update the account",
+            ),
+        };
+        response.json(serde_json::json!({ "error": message }))
+    }
+}
+
+/// Apply one audited account change. Ranks are read under lock, not from the token,
+/// so a demoted administrator cannot finish a request already in flight.
+async fn change_account(
+    pool: &PgPool,
+    actor: &str,
+    target: Uuid,
+    change: AccountChange,
+    details: serde_json::Value,
+) -> Result<(), AccountError> {
+    let actor: Uuid = actor.parse().map_err(|_| AccountError::Forbidden)?;
+    let mut transaction = pool.begin().await?;
+    let accounts: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id,COALESCE(role,'user'),COALESCE(is_active,FALSE) FROM users \
+         WHERE id=ANY($1) ORDER BY id FOR UPDATE",
+    )
+    .bind(vec![actor, target])
+    .fetch_all(&mut *transaction)
+    .await?;
+    let find = |id: Uuid| accounts.iter().find(|account| account.0 == id);
+    let actor_role = find(actor)
+        .filter(|account| account.2)
+        .map(|account| account.1.as_str());
+    if !matches!(actor_role, Some("admin" | "superadmin")) {
+        return Err(AccountError::Forbidden);
+    }
+    let target_role = find(target).ok_or(AccountError::NotFound)?.1.as_str();
+    if target_role != "user" && actor_role != Some("superadmin") {
+        return Err(AccountError::Forbidden);
+    }
+    let action = match change {
+        AccountChange::Active(active) => {
+            sqlx::query("UPDATE users SET is_active=$1,updated_at=NOW() WHERE id=$2")
+                .bind(active)
+                .bind(target)
+                .execute(&mut *transaction)
+                .await?;
+            if active {
+                "activate_user"
+            } else {
+                // Reactivation must not bring old sessions back.
+                crate::sessions::revoke_all(&mut *transaction, target, None)
+                    .await
+                    .map_err(|_| AccountError::Storage)?;
+                "suspend_user"
+            }
+        }
+        AccountChange::Verified => {
+            sqlx::query("UPDATE users SET is_verified=TRUE,updated_at=NOW() WHERE id=$1")
+                .bind(target)
+                .execute(&mut *transaction)
+                .await?;
+            "verify_user"
+        }
+    };
+    sqlx::query(
+        "INSERT INTO admin_logs(admin_id,action,target_type,target_id,details) \
+         VALUES($1,$2,'user',$3,$4)",
+    )
+    .bind(actor)
+    .bind(action)
+    .bind(target)
+    .bind(details)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
 
 async fn log_admin_action(
     pool: &PgPool,

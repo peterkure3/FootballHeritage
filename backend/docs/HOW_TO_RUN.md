@@ -1,5 +1,47 @@
 # How to Run the Football Heritage Backend
 
+## Windows after the November 2026 Rust update
+
+From the repository root, use:
+
+```powershell
+.\backend\scripts\run.ps1
+```
+
+The launcher builds and starts the backend with Rust 1.99.1, reads configuration
+through the application's existing `backend/.env` loader, and keeps build artifacts
+in `backend/target/rust-1.99.1`. If needed, install this compiler with
+`rustup toolchain install 1.99.1`.
+
+Rust 1.100 fails to compile the locked SQLx 0.7.4 dependency with E0277
+(`!: sqlx_core::io::Decode`). The launcher explicitly selects both Cargo and rustc
+because a standalone Rust installation earlier on PATH can bypass Rustup.
+This is a compatibility workaround pending a separately verified SQLx upgrade.
+The server address follows `.env`; the current local configuration uses
+`http://localhost:8888`. Check `/health` and `/ready` after startup.
+
+## Local pipeline 503: port conflict
+
+A running pipeline can still be unreachable when another process owns its
+loopback port. On 2026-11-24, QEMU owned `127.0.0.1:5555` while Python also
+listened on `0.0.0.0:5555`. Requests reached QEMU and returned empty replies;
+the backend reported `UPSTREAM_UNAVAILABLE` (503).
+
+The local fix uses these settings:
+
+```dotenv
+# pipeline/.env (py -3 -m api.main)
+API_HOST=127.0.0.1
+API_PORT=5556
+
+# backend/.env
+PIPELINE_API_URL=http://127.0.0.1:5556/api/v1
+```
+
+Keep `PIPELINE_INTERNAL_TOKEN` identical in both files and restart both services
+when changing configuration. Verify through port 8888 using
+`/api/v1/pipeline/matches?limit=1000` and `/api/v1/pipeline/betting-intel`.
+
 ## Prerequisites
 
 1. ✅ **PostgreSQL Database** running on `localhost:5432`
@@ -14,7 +56,7 @@
 
 ```batch
 # Windows CMD
-set DATABASE_URL=postgresql://postgres:jumpman13@localhost:5432/football_heritage
+set DATABASE_URL=postgresql://postgres:YOUR_LOCAL_PASSWORD@localhost:5432/football_heritage
 set JWT_SECRET=your-super-secret-jwt-key-min-32-chars-long-please
 set ENCRYPTION_KEY=12345678901234567890123456789012
 target\release\football-heritage-backend.exe
@@ -22,7 +64,7 @@ target\release\football-heritage-backend.exe
 
 ```bash
 # Linux/Mac
-export DATABASE_URL=postgresql://postgres:jumpman13@localhost:5432/football_heritage
+export DATABASE_URL=postgresql://postgres:YOUR_LOCAL_PASSWORD@localhost:5432/football_heritage
 export JWT_SECRET=your-super-secret-jwt-key-min-32-chars-long-please
 export ENCRYPTION_KEY=12345678901234567890123456789012
 ./target/release/football-heritage-backend
@@ -64,7 +106,7 @@ This script automatically:
 ### Minimum Required Variables
 
 ```bash
-DATABASE_URL=postgresql://postgres:password@localhost:5432/football_heritage
+DATABASE_URL=postgresql://postgres:YOUR_LOCAL_PASSWORD@localhost:5432/football_heritage
 JWT_SECRET=your-super-secret-jwt-key-min-32-chars-long-please
 ENCRYPTION_KEY=12345678901234567890123456789012
 ```
@@ -73,7 +115,7 @@ ENCRYPTION_KEY=12345678901234567890123456789012
 
 ```bash
 # Database
-DATABASE_URL=postgresql://postgres:password@localhost:5432/football_heritage
+DATABASE_URL=postgresql://postgres:YOUR_LOCAL_PASSWORD@localhost:5432/football_heritage
 
 # Authentication
 JWT_SECRET=your-super-secret-jwt-key-min-32-chars-long-please
@@ -146,7 +188,7 @@ ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080
 
 3. **Set variables manually**:
    ```batch
-   set DATABASE_URL=postgresql://postgres:jumpman13@localhost:5432/football_heritage
+   set DATABASE_URL=postgresql://postgres:YOUR_LOCAL_PASSWORD@localhost:5432/football_heritage
    set JWT_SECRET=your-super-secret-jwt-key-min-32-chars-long-please
    set ENCRYPTION_KEY=12345678901234567890123456789012
    target\release\football-heritage-backend.exe

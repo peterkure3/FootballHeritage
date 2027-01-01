@@ -33,6 +33,8 @@ dist-ssr
 # Environment files
 .env
 .env.*
+!.env.example
+!.env.*.example
 
 # TLS/SSL Certificates and Keys
 *.pem
@@ -44,3 +46,6 @@ dist-ssr
 certs/
 ssl/
 tls/
+
+.vercel
+.env*

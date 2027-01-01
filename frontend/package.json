@@ -6,10 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build",
+    "build:production": "node scripts/validate-production-env.mjs && npm run build",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
+    "verify:intel:live": "node scripts/verify-betting-intel-live.mjs",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "perf:bundle": "node ../scripts/performance/bundle.mjs dist",
+    "perf:load": "k6 run ../scripts/performance/load.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",
@@ -20,7 +24,7 @@
     "react-hot-toast": "^2.6.0",
     "react-router-dom": "^7.9.4",
     "tailwindcss": "^4.1.14",
-    "zod": "^4.1.12",
+    "zod": "^4.6.7",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
